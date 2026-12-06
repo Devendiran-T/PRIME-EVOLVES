@@ -1,0 +1,34 @@
+:root {
+  --pe-bg: #050505;
+  --pe-bg-secondary: #101010;
+  --pe-card: #151515;
+  --pe-gold: #D6A94F;
+  --pe-champagne: #F5D68B;
+  --pe-dark-gold: #9C7028;
+  --pe-border-gold: rgba(214, 169, 79, 0.2);
+  --pe-positive: #20C997;
+  --pe-negative: #F05D5E;
+}
+
+.pe-gold-gradient-text {
+  background: linear-gradient(135deg, #F5D68B 0%, #D6A94F 50%, #9C7028 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.pe-gold-button {
+  background: linear-gradient(135deg, #F5D68B 0%, #D6A94F 55%, #B8862D 100%);
+  color: #050505;
+  box-shadow: 0 0 24px rgba(214, 169, 79, 0.28);
+}
+
+.pe-gold-button:hover {
+  background: linear-gradient(135deg, #FCE4A6 0%, #E5B95C 60%, #C89635 100%);
+  box-shadow: 0 0 32px rgba(245, 214, 139, 0.4);
+}
+
+.pe-glass-panel {
+  background: rgba(21, 21, 21, 0.78);
+  border: 1px solid rgba(214, 169, 79, 0.2);
+  backdrop-filter: blur(16px);
+}

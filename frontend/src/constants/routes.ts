@@ -1,0 +1,18 @@
+export const ROUTES = {
+  LANDING: "/",
+  LOGIN: "/login",
+  REGISTER: "/register",
+  FORGOT_PASSWORD: "/forgot-password",
+  RESET_PASSWORD: "/reset-password",
+  VERIFY_EMAIL: "/verify-email",
+  DASHBOARD: "/app/dashboard",
+  TERMINAL: "/app/terminal",
+  WALLET: "/app/wallet",
+  WALLET_DASHBOARD: "/dashboard/wallet",
+  WALLET_TRANSACTIONS: "/dashboard/wallet/transactions",
+  HISTORY: "/app/history",
+  PROFILE: "/app/profile",
+  SETTINGS: "/app/settings",
+  SECURITY: "/app/security",
+  ADMIN: "/admin",
+} as const;
