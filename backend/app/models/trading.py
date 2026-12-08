@@ -54,6 +54,15 @@ class Trade(Base, TimestampMixin):
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
     currency: Mapped[str] = mapped_column(String(16), nullable=False)
     payout_percentage: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    capital_percentage: Mapped[Decimal | None] = mapped_column(
+        Numeric(7, 4), nullable=True
+    )
+    potential_profit: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 8), nullable=True
+    )
+    expected_return: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 8), nullable=True
+    )
     entry_price: Mapped[Decimal] = mapped_column(Numeric(18, 10), nullable=False)
     entry_timestamp: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
@@ -213,4 +222,43 @@ class SettlementJob(Base, TimestampMixin):
     last_error: Mapped[str | None] = mapped_column(String(512), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+class DemoOrderRequest(Base, TimestampMixin):
+    """Audited validated demo order configuration & handoff record (PRD 08 -> PRD 09)."""
+
+    __tablename__ = "demo_order_requests"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id",
+            "idempotency_key",
+            name="uq_demo_order_req_account_idempotency",
+        ),
+        Index("ix_demo_order_requests_user", "user_id", "created_at"),
+        Base.__table_args__,
+    )
+
+    id: Mapped[int] = mapped_column(PKType, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        PKType, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    account_id: Mapped[int] = mapped_column(
+        PKType, ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False
+    )
+    asset_id: Mapped[int] = mapped_column(
+        PKType, ForeignKey("assets.id", ondelete="RESTRICT"), nullable=False
+    )
+    market_mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    direction: Mapped[str] = mapped_column(String(8), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
+    expiry_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    reference_price: Mapped[Decimal] = mapped_column(Numeric(18, 10), nullable=False)
+    payout_percentage: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    potential_profit: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
+    potential_return: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="HANDED_OFF")
+    trade_id: Mapped[int | None] = mapped_column(
+        PKType, ForeignKey("trades.id", ondelete="RESTRICT"), nullable=True
     )

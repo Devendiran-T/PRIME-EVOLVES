@@ -102,3 +102,34 @@ class ApplyTemplateRequest(BaseModel):
     asset_id: int = Field(gt=0)
     market_type: Literal["LIVE", "OTC"]
     timeframe: str = Field(min_length=1, max_length=16)
+
+
+class ChartLayoutCreate(BaseModel):
+    layout_name: str = Field(min_length=1, max_length=120)
+    asset_id: int = Field(gt=0)
+    market_type: Literal["LIVE", "OTC"]
+    timeframe: str = Field(min_length=1, max_length=16)
+    layout_config_json: dict[str, Any]
+    is_default: bool = False
+
+
+class ChartLayoutUpdate(BaseModel):
+    layout_name: str | None = Field(default=None, min_length=1, max_length=120)
+    timeframe: str | None = Field(default=None, min_length=1, max_length=16)
+    layout_config_json: dict[str, Any] | None = None
+    is_default: bool | None = None
+
+
+class ChartLayoutOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    layout_name: str
+    asset_id: int
+    market_type: str
+    timeframe: str
+    layout_config_json: dict[str, Any]
+    is_default: bool
+    created_at: datetime
+    updated_at: datetime

@@ -23,6 +23,8 @@ def to_user_out(user: User) -> UserOut:
         country=user.country,
         status=user.status,
         email_verified=user.email_verified,
+        phone_verified=bool(getattr(user, "phone_verified", False)),
+        kyc_status=getattr(user, "kyc_status", "NOT_STARTED"),
         roles=roles,
         last_login_at=user.last_login_at,
         created_at=user.created_at,
@@ -53,8 +55,11 @@ class UserService:
             user.full_name = payload.full_name.strip()
             updated_fields.append("full_name")
         if payload.phone is not None:
-            user.phone = payload.phone.strip() or None
-            updated_fields.append("phone")
+            cleaned_phone = payload.phone.strip() or None
+            if cleaned_phone != user.phone:
+                user.phone = cleaned_phone
+                user.phone_verified = False
+                updated_fields.append("phone")
         if payload.country is not None:
             user.country = payload.country.strip()
             updated_fields.append("country")

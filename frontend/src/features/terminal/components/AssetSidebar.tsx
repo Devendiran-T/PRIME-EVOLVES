@@ -113,7 +113,10 @@ export function AssetSidebar({ onAssetSelect }: AssetSidebarProps) {
     <>
       {/* Desktop / Tablet Sidebar */}
       {assetSidebarCollapsed ? (
-        <aside className="hidden w-11 shrink-0 flex-col items-center border-r border-[#292929] bg-[#101010] py-3 lg:flex">
+        <aside
+          aria-label="Asset selection panel"
+          className="hidden w-9 shrink-0 flex-col items-center border-r border-[#292929] bg-[#101010] py-3 lg:flex"
+        >
           <button
             type="button"
             onClick={() => setAssetSidebarCollapsed(false)}

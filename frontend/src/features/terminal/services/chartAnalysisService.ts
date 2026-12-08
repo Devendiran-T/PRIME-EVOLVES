@@ -18,6 +18,8 @@ export interface ChartDrawingData {
   y1: number;
   x2: number;
   y2: number;
+  points?: { x: number; y: number }[];
+  channelOffsetY?: number;
   color: string;
   lineWidth: number;
   lineStyle: "solid" | "dashed" | "dotted";
@@ -26,6 +28,31 @@ export interface ChartDrawingData {
   fibLevels?: number[];
   locked?: boolean;
   hidden?: boolean;
+}
+
+export interface SavedChartLayout {
+  id: number;
+  user_id: number;
+  layout_name: string;
+  asset_id: number;
+  market_type: MarketType;
+  timeframe: string;
+  layout_config_json: {
+    indicators?: {
+      indicator_name: string;
+      configuration_json: IndicatorSettings;
+      visibility: boolean;
+    }[];
+    drawings?: {
+      drawing_type: string;
+      drawing_data_json: ChartDrawingData;
+    }[];
+    chart_type?: string;
+    display_settings?: Record<string, unknown>;
+  };
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface SavedChartDrawing {
@@ -176,5 +203,60 @@ export const chartAnalysisService = {
       payload
     );
     return data;
+  },
+
+  async listLayouts(
+    assetId?: number,
+    marketType?: MarketType
+  ): Promise<SavedChartLayout[]> {
+    const { data } = await apiClient.get<SavedChartLayout[]>("/chart/layouts", {
+      params: {
+        ...(assetId ? { asset_id: assetId } : {}),
+        ...(marketType ? { market_type: marketType } : {}),
+      },
+    });
+    return data;
+  },
+
+  async createLayout(payload: {
+    layout_name: string;
+    asset_id: number;
+    market_type: MarketType;
+    timeframe: string;
+    layout_config_json: SavedChartLayout["layout_config_json"];
+    is_default?: boolean;
+  }): Promise<SavedChartLayout> {
+    const { data } = await apiClient.post<SavedChartLayout>(
+      "/chart/layouts",
+      payload
+    );
+    return data;
+  },
+
+  async updateLayout(
+    id: number,
+    payload: {
+      layout_name?: string;
+      timeframe?: string;
+      layout_config_json?: SavedChartLayout["layout_config_json"];
+      is_default?: boolean;
+    }
+  ): Promise<SavedChartLayout> {
+    const { data } = await apiClient.put<SavedChartLayout>(
+      `/chart/layouts/${id}`,
+      payload
+    );
+    return data;
+  },
+
+  async duplicateLayout(id: number): Promise<SavedChartLayout> {
+    const { data } = await apiClient.post<SavedChartLayout>(
+      `/chart/layouts/${id}/duplicate`
+    );
+    return data;
+  },
+
+  async deleteLayout(id: number): Promise<void> {
+    await apiClient.delete(`/chart/layouts/${id}`);
   },
 };

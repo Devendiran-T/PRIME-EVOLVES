@@ -6,6 +6,8 @@ export interface AuthUser {
   country: string | null;
   status: string;
   email_verified: boolean;
+  phone_verified?: boolean;
+  kyc_status?: string;
   roles: string[];
   last_login_at: string | null;
   created_at: string;
@@ -16,10 +18,24 @@ export interface UserProfile {
   first_name: string | null;
   last_name: string | null;
   display_name: string | null;
+  date_of_birth?: string | null;
   country_code: string | null;
+  nationality?: string | null;
+  state?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
+  residential_address?: string | null;
   preferred_language: string;
   timezone: string;
   avatar_url: string | null;
+  profile_photo_reference?: string | null;
+}
+
+export interface CombinedProfile {
+  user: AuthUser;
+  profile: UserProfile;
+  photo_endpoint: string | null;
+  verification_level: string;
 }
 
 export interface UserSettings {
@@ -71,4 +87,19 @@ export interface RegisterResponse {
   status: string;
   email_verified: boolean;
   dev_verification_token?: string | null;
+  dev_verification_otp?: string | null;
+  otp_expires_in_seconds?: number;
+  resend_cooldown_seconds?: number;
+}
+
+export interface AuthMessageResponse {
+  message: string;
+  dev_token?: string | null;
+  dev_otp?: string | null;
+  cooldown_seconds?: number | null;
+}
+
+export interface GoogleOAuthStatus {
+  enabled: boolean;
+  message: string;
 }

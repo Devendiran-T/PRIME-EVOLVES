@@ -1,5 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { FileText, X } from "lucide-react";
+import { walletService } from "../../services/walletService";
 import type { WalletTransaction } from "../../types/wallet";
 
 interface TransactionDetailsModalProps {
@@ -14,6 +16,13 @@ export function TransactionDetailsModal({
   onClose,
 }: TransactionDetailsModalProps) {
   const prefersReducedMotion = useReducedMotion();
+  const ledgerQuery = useQuery({
+    queryKey: ["tx-ledger", transaction?.id],
+    queryFn: () => walletService.getTransactionLedger(transaction!.id),
+    enabled: Boolean(transaction?.id),
+    retry: false,
+  });
+  const txLedger = ledgerQuery.data;
 
   return (
     <AnimatePresence>
@@ -119,6 +128,36 @@ export function TransactionDetailsModal({
                   {transaction.description}
                 </dd>
               </div>
+              {txLedger?.journal && (
+                <div className="col-span-2 space-y-2 rounded-xl border border-gold/20 bg-[#0c0c0c] p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-champagne">
+                      Double-Entry Journal: {txLedger.journal.journal_reference}
+                    </span>
+                    <span className="font-mono text-[10px] text-[#20C997]">
+                      {txLedger.journal.status}
+                    </span>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <p className="text-[10px] uppercase text-zinc-500">Debit Entries</p>
+                      {txLedger.debit_entries.map((d) => (
+                        <p key={d.id} className="font-mono text-[11px] text-zinc-200">
+                          DR {d.account_code}: {Number(d.debit_amount).toFixed(2)} {d.currency_code}
+                        </p>
+                      ))}
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase text-zinc-500">Credit Entries</p>
+                      {txLedger.credit_entries.map((c) => (
+                        <p key={c.id} className="font-mono text-[11px] text-zinc-200">
+                          CR {c.account_code}: {Number(c.credit_amount).toFixed(2)} {c.currency_code}
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </dl>
 
             <div className="mt-6 flex justify-end">

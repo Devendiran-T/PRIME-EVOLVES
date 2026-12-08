@@ -1,9 +1,9 @@
 """User identity, profile, and settings schemas."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class UserOut(BaseModel):
@@ -18,6 +18,8 @@ class UserOut(BaseModel):
     country: str | None = None
     status: str
     email_verified: bool
+    phone_verified: bool = False
+    kyc_status: str = "NOT_STARTED"
     roles: list[str] = []
     last_login_at: datetime | None = None
     created_at: datetime
@@ -40,10 +42,17 @@ class UserProfileOut(BaseModel):
     first_name: str | None = None
     last_name: str | None = None
     display_name: str | None = None
+    date_of_birth: date | None = None
     country_code: str | None = None
+    nationality: str | None = None
+    state: str | None = None
+    city: str | None = None
+    postal_code: str | None = None
+    residential_address: str | None = None
     preferred_language: str
     timezone: str
     avatar_url: str | None = None
+    profile_photo_reference: str | None = None
 
 
 class UserProfileUpdateRequest(BaseModel):
@@ -52,10 +61,23 @@ class UserProfileUpdateRequest(BaseModel):
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     display_name: str | None = Field(default=None, max_length=120)
+    date_of_birth: date | None = None
     country_code: str | None = Field(default=None, max_length=8)
+    nationality: str | None = Field(default=None, max_length=64)
+    state: str | None = Field(default=None, max_length=100)
+    city: str | None = Field(default=None, max_length=100)
+    postal_code: str | None = Field(default=None, max_length=32)
+    residential_address: str | None = Field(default=None, max_length=255)
     preferred_language: str | None = Field(default=None, max_length=16)
     timezone: str | None = Field(default=None, max_length=64)
     avatar_url: str | None = Field(default=None, max_length=512)
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def validate_dob_not_future(cls, value: date | None) -> date | None:
+        if value is not None and value >= date.today():
+            raise ValueError("Date of birth must be in the past.")
+        return value
 
 
 class NotificationPreferences(BaseModel):

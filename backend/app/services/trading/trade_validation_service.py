@@ -89,6 +89,9 @@ class TradeValidationService:
 
         if payload.amount <= Decimal("0"):
             raise ValidationException("Trade amount must be greater than zero.")
+        normalized_exp = payload.amount.normalize().as_tuple().exponent
+        if isinstance(normalized_exp, int) and normalized_exp < -2:
+            raise ValidationException("Trade amount cannot exceed 2 decimal places.")
         if payload.amount < min_amt or payload.amount > max_amt:
             raise ValidationException(
                 f"Trade amount must be between {min_amt} and {max_amt} {account.currency}."

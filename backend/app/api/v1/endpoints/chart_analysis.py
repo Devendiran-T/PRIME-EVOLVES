@@ -1,4 +1,9 @@
-"""Technical indicators catalog, drawing persistence, and chart template endpoints."""
+"""Technical indicators catalog, drawing persistence, templates, and saved chart layouts endpoints."""
+
+import html
+import json
+import re
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import delete, select, update
@@ -6,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
-from app.core.exceptions import ForbiddenException, NotFoundException
+from app.core.exceptions import ForbiddenException, NotFoundException, ValidationException
 from app.models.chart_analysis import (
     UserChartDrawing,
+    UserChartLayout,
     UserChartTemplate,
     UserIndicatorSetting,
 )
@@ -18,6 +24,9 @@ from app.schemas.chart_analysis import (
     ChartDrawingCreate,
     ChartDrawingOut,
     ChartDrawingUpdate,
+    ChartLayoutCreate,
+    ChartLayoutOut,
+    ChartLayoutUpdate,
     ChartTemplateCreate,
     ChartTemplateOut,
     ChartTemplateUpdate,
@@ -26,6 +35,47 @@ from app.schemas.chart_analysis import (
     IndicatorConfigOut,
     IndicatorConfigUpdate,
 )
+
+SUPPORTED_DRAWING_TYPES = {
+    "cursor",
+    "crosshair",
+    "trendline",
+    "horizontal_line",
+    "vertical_line",
+    "ray",
+    "extended_line",
+    "parallel_channel",
+    "price_channel",
+    "fib_retracement",
+    "fib_extension",
+    "rectangle",
+    "circle",
+    "arrow",
+    "text",
+    "freehand",
+    "price_range",
+    "time_range",
+    "candle_count",
+    "price_pct_diff",
+}
+
+_SCRIPT_TAG_RE = re.compile(r"<\s*/?\s*script[^>]*>", re.IGNORECASE)
+
+
+def _validate_json_size(data: dict[str, Any], max_bytes: int = 32768) -> None:
+    if len(json.dumps(data)) > max_bytes:
+        raise ValidationException("Configuration JSON payload exceeds maximum allowed size.")
+
+
+def _sanitize_drawing_payload(drawing_type: str, data: dict[str, Any]) -> dict[str, Any]:
+    if drawing_type not in SUPPORTED_DRAWING_TYPES:
+        raise ValidationException(f"Unsupported drawing_type '{drawing_type}'.")
+    _validate_json_size(data)
+    cleaned = dict(data)
+    if isinstance(cleaned.get("text"), str):
+        raw_text = _SCRIPT_TAG_RE.sub("", cleaned["text"]).strip()
+        cleaned["text"] = html.escape(raw_text[:200], quote=True)
+    return cleaned
 
 indicators_router = APIRouter(prefix="/indicators", tags=["Indicators"])
 chart_router = APIRouter(prefix="/chart", tags=["Chart Analysis"])
@@ -88,12 +138,15 @@ def save_indicator_configuration(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> IndicatorConfigOut:
+    if payload.indicator_name.lower() not in _CATALOG_MAP:
+        raise ValidationException(f"Unsupported indicator '{payload.indicator_name}'.")
+    _validate_json_size(payload.configuration_json)
     record = UserIndicatorSetting(
         user_id=current_user.id,
         asset_id=payload.asset_id,
         market_type=payload.market_type,
         timeframe=payload.timeframe,
-        indicator_name=payload.indicator_name,
+        indicator_name=payload.indicator_name.lower(),
         configuration_json=payload.configuration_json,
         visibility=payload.visibility,
     )
@@ -180,13 +233,16 @@ def create_chart_drawing(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ChartDrawingOut:
+    cleaned_data = _sanitize_drawing_payload(
+        payload.drawing_type, payload.drawing_data_json
+    )
     record = UserChartDrawing(
         user_id=current_user.id,
         asset_id=payload.asset_id,
         market_type=payload.market_type,
         timeframe=payload.timeframe,
         drawing_type=payload.drawing_type,
-        drawing_data_json=payload.drawing_data_json,
+        drawing_data_json=cleaned_data,
     )
     db.add(record)
     db.commit()
@@ -206,7 +262,9 @@ def update_chart_drawing(
         raise NotFoundException("Drawing not found.")
     if record.user_id != current_user.id:
         raise ForbiddenException("Not authorized to modify this drawing.")
-    record.drawing_data_json = payload.drawing_data_json
+    record.drawing_data_json = _sanitize_drawing_payload(
+        record.drawing_type, payload.drawing_data_json
+    )
     db.commit()
     db.refresh(record)
     return ChartDrawingOut.model_validate(record)
@@ -374,3 +432,216 @@ def apply_chart_template(
     for rec in created:
         db.refresh(rec)
     return [IndicatorConfigOut.model_validate(r) for r in created]
+
+
+# ---------------------------------------------------------------------------
+# PRD 07 /api/v1/chart/indicators aliases (reusing validated indicator service)
+# ---------------------------------------------------------------------------
+
+
+@chart_router.get("/indicators", response_model=list[IndicatorConfigOut])
+def list_chart_indicators(
+    asset_id: int = Query(gt=0),
+    market_type: str = Query(..., pattern="^(LIVE|OTC)$"),
+    timeframe: str = Query(min_length=1),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[IndicatorConfigOut]:
+    return list_indicator_configurations(
+        asset_id=asset_id,
+        market_type=market_type,
+        timeframe=timeframe,
+        current_user=current_user,
+        db=db,
+    )
+
+
+@chart_router.post(
+    "/indicators",
+    response_model=IndicatorConfigOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_chart_indicator(
+    payload: IndicatorConfigCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> IndicatorConfigOut:
+    return save_indicator_configuration(
+        payload=payload, current_user=current_user, db=db
+    )
+
+
+@chart_router.put("/indicators/{indicator_id}", response_model=IndicatorConfigOut)
+def update_chart_indicator(
+    indicator_id: int,
+    payload: IndicatorConfigUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> IndicatorConfigOut:
+    return update_indicator_configuration(
+        config_id=indicator_id, payload=payload, current_user=current_user, db=db
+    )
+
+
+@chart_router.delete("/indicators/{indicator_id}")
+def delete_chart_indicator(
+    indicator_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    return delete_indicator_configuration(
+        config_id=indicator_id, current_user=current_user, db=db
+    )
+
+
+# ---------------------------------------------------------------------------
+# PRD 07 Saved Chart Layouts (/api/v1/chart/layouts) with LIVE/OTC isolation
+# ---------------------------------------------------------------------------
+
+
+@chart_router.get("/layouts", response_model=list[ChartLayoutOut])
+def list_chart_layouts(
+    asset_id: int | None = Query(default=None, gt=0),
+    market_type: str | None = Query(default=None, pattern="^(LIVE|OTC)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ChartLayoutOut]:
+    stmt = select(UserChartLayout).where(UserChartLayout.user_id == current_user.id)
+    if asset_id is not None:
+        stmt = stmt.where(UserChartLayout.asset_id == asset_id)
+    if market_type is not None:
+        stmt = stmt.where(UserChartLayout.market_type == market_type)
+    stmt = stmt.order_by(UserChartLayout.updated_at.desc(), UserChartLayout.id.desc())
+    return [ChartLayoutOut.model_validate(r) for r in db.scalars(stmt).all()]
+
+
+@chart_router.post(
+    "/layouts",
+    response_model=ChartLayoutOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_chart_layout(
+    payload: ChartLayoutCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChartLayoutOut:
+    _validate_json_size(payload.layout_config_json, max_bytes=65536)
+    if payload.is_default:
+        db.execute(
+            update(UserChartLayout)
+            .where(
+                UserChartLayout.user_id == current_user.id,
+                UserChartLayout.asset_id == payload.asset_id,
+                UserChartLayout.market_type == payload.market_type,
+            )
+            .values(is_default=False)
+        )
+    record = UserChartLayout(
+        user_id=current_user.id,
+        layout_name=html.escape(payload.layout_name.strip(), quote=True),
+        asset_id=payload.asset_id,
+        market_type=payload.market_type,
+        timeframe=payload.timeframe,
+        layout_config_json=payload.layout_config_json,
+        is_default=payload.is_default,
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return ChartLayoutOut.model_validate(record)
+
+
+@chart_router.get("/layouts/{layout_id}", response_model=ChartLayoutOut)
+def get_chart_layout(
+    layout_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChartLayoutOut:
+    record = db.get(UserChartLayout, layout_id)
+    if record is None:
+        raise NotFoundException("Chart layout not found.")
+    if record.user_id != current_user.id:
+        raise ForbiddenException("Not authorized to access this chart layout.")
+    return ChartLayoutOut.model_validate(record)
+
+
+@chart_router.put("/layouts/{layout_id}", response_model=ChartLayoutOut)
+def update_chart_layout(
+    layout_id: int,
+    payload: ChartLayoutUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChartLayoutOut:
+    record = db.get(UserChartLayout, layout_id)
+    if record is None:
+        raise NotFoundException("Chart layout not found.")
+    if record.user_id != current_user.id:
+        raise ForbiddenException("Not authorized to update this chart layout.")
+    if payload.layout_config_json is not None:
+        _validate_json_size(payload.layout_config_json, max_bytes=65536)
+        record.layout_config_json = payload.layout_config_json
+    if payload.is_default:
+        db.execute(
+            update(UserChartLayout)
+            .where(
+                UserChartLayout.user_id == current_user.id,
+                UserChartLayout.asset_id == record.asset_id,
+                UserChartLayout.market_type == record.market_type,
+            )
+            .values(is_default=False)
+        )
+    if payload.layout_name is not None:
+        record.layout_name = html.escape(payload.layout_name.strip(), quote=True)
+    if payload.timeframe is not None:
+        record.timeframe = payload.timeframe
+    if payload.is_default is not None:
+        record.is_default = payload.is_default
+    db.commit()
+    db.refresh(record)
+    return ChartLayoutOut.model_validate(record)
+
+
+@chart_router.post(
+    "/layouts/{layout_id}/duplicate",
+    response_model=ChartLayoutOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def duplicate_chart_layout(
+    layout_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChartLayoutOut:
+    source = db.get(UserChartLayout, layout_id)
+    if source is None:
+        raise NotFoundException("Chart layout not found.")
+    if source.user_id != current_user.id:
+        raise ForbiddenException("Not authorized to duplicate this chart layout.")
+    copy_rec = UserChartLayout(
+        user_id=current_user.id,
+        layout_name=f"{source.layout_name} (Copy)"[:120],
+        asset_id=source.asset_id,
+        market_type=source.market_type,
+        timeframe=source.timeframe,
+        layout_config_json=dict(source.layout_config_json),
+        is_default=False,
+    )
+    db.add(copy_rec)
+    db.commit()
+    db.refresh(copy_rec)
+    return ChartLayoutOut.model_validate(copy_rec)
+
+
+@chart_router.delete("/layouts/{layout_id}")
+def delete_chart_layout(
+    layout_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    record = db.get(UserChartLayout, layout_id)
+    if record is None:
+        raise NotFoundException("Chart layout not found.")
+    if record.user_id != current_user.id:
+        raise ForbiddenException("Not authorized to delete this chart layout.")
+    db.delete(record)
+    db.commit()
+    return {"deleted": True}

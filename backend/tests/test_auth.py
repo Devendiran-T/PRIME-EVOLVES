@@ -298,3 +298,90 @@ def test_password_recovery_and_session_invalidation(
         ).status_code
         == 422
     )
+
+
+
+def test_email_otp_verification_attempts_resend_and_google_status(
+    client: TestClient,
+) -> None:
+    from app.services.authentication.auth_service import otp_rate_limiter
+
+    otp_rate_limiter._history.clear()
+
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "OTP Trader",
+            "email": "otp@example.com",
+            "password": "StrongPass!1",
+            "confirm_password": "StrongPass!1",
+            "country": "United Kingdom",
+            "country_code": "+44",
+            "phone": "7700900123",
+            "terms_accepted": True,
+        },
+    )
+    assert reg.status_code == 201, reg.text
+    reg_data = reg.json()
+    first_otp = reg_data["dev_verification_otp"]
+    assert first_otp and len(first_otp) == 6
+
+    # Wrong OTP is rejected
+    wrong_code = "000000" if first_otp != "000000" else "999999"
+    bad_otp = client.post(
+        "/api/v1/auth/verify-email",
+        json={"email": "otp@example.com", "otp": wrong_code},
+    )
+    assert bad_otp.status_code == 422
+
+    # Resend OTP invalidates old OTP and applies cooldown on immediate second resend
+    resent = client.post(
+        "/api/v1/auth/resend-otp",
+        json={"email": "otp@example.com"},
+    )
+    assert resent.status_code == 200
+    second_otp = resent.json()["dev_otp"]
+    assert second_otp and len(second_otp) == 6
+
+    # Immediate repeat resend hits cooldown (429)
+    cooldown_hit = client.post(
+        "/api/v1/auth/resend-otp",
+        json={"email": "otp@example.com"},
+    )
+    assert cooldown_hit.status_code == 429
+
+    # Unknown email also does not enumerate existence (first call returns 200)
+    unknown_resend = client.post(
+        "/api/v1/auth/resend-otp",
+        json={"email": "doesnotexist@example.com"},
+    )
+    assert unknown_resend.status_code == 200
+    assert unknown_resend.json()["dev_otp"] is None
+
+    # Old OTP no longer works after resend
+    if first_otp != second_otp:
+        stale = client.post(
+            "/api/v1/auth/verify-email",
+            json={"email": "otp@example.com", "otp": first_otp},
+        )
+        assert stale.status_code == 422
+
+    # Valid new OTP verifies and allows login
+    ok_verify = client.post(
+        "/api/v1/auth/verify-email",
+        json={"email": "otp@example.com", "otp": second_otp},
+    )
+    assert ok_verify.status_code == 200
+
+    ok_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "otp@example.com", "password": "StrongPass!1"},
+    )
+    assert ok_login.status_code == 200
+
+    # Google OAuth status reports disabled when unconfigured
+    g_status = client.get("/api/v1/auth/google/status")
+    assert g_status.status_code == 200
+    assert g_status.json()["enabled"] is False
+    g_login = client.get("/api/v1/auth/google/login")
+    assert g_login.status_code == 503

@@ -3,7 +3,8 @@ import type { ChartDrawingData } from "../services/chartAnalysisService";
 import type { IndicatorSettings } from "../utils/indicatorEngine";
 
 export interface ActiveIndicatorInstance {
-  id: string; // indicatorId e.g. "sma", "rsi"
+  instanceId?: string;
+  id: string; // indicator type e.g. "sma", "ema", "rsi"
   backendId?: number;
   settings: IndicatorSettings;
   visibility: boolean;
@@ -14,6 +15,18 @@ export interface ChartDrawingItem {
   backendId?: number;
   drawingType: string;
   data: ChartDrawingData;
+}
+
+const MULTI_INSTANCE_INDICATORS = new Set(["sma", "ema", "wma"]);
+
+function nextInstanceId(indicatorId: string, backendId?: number): string {
+  return backendId
+    ? `${indicatorId}-srv-${backendId}`
+    : `${indicatorId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function matchesInstance(item: ActiveIndicatorInstance, key: string): boolean {
+  return (item.instanceId ?? item.id) === key || item.id === key;
 }
 
 interface ChartAnalysisState {
@@ -33,21 +46,23 @@ interface ChartAnalysisState {
     id: string,
     defaultSettings: IndicatorSettings,
     backendId?: number
-  ) => void;
+  ) => ActiveIndicatorInstance;
   updateIndicatorSettings: (
-    id: string,
+    targetKey: string,
     settings: IndicatorSettings,
     visibility?: boolean
   ) => void;
-  removeActiveIndicator: (id: string) => void;
+  toggleIndicatorVisibility: (targetKey: string) => void;
+  removeActiveIndicator: (targetKey: string) => void;
   resetIndicators: () => void;
   toggleFavoriteIndicator: (id: string) => void;
-  setEditingIndicatorId: (id: string | null) => void;
+  setEditingIndicatorId: (key: string | null) => void;
   setTemplatesModalOpen: (open: boolean) => void;
 
   setDrawings: (items: ChartDrawingItem[], pushHistory?: boolean) => void;
   addDrawing: (item: ChartDrawingItem) => void;
   updateDrawingLocal: (localId: string, data: ChartDrawingData) => void;
+  duplicateDrawingLocal: (localId: string) => ChartDrawingItem | null;
   deleteDrawingLocal: (localId: string) => void;
   clearDrawingsLocal: () => void;
   setSelectedDrawingId: (localId: string | null) => void;
@@ -55,7 +70,7 @@ interface ChartAnalysisState {
   redoDrawing: () => void;
 }
 
-export const useChartAnalysisStore = create<ChartAnalysisState>((set) => ({
+export const useChartAnalysisStore = create<ChartAnalysisState>((set, get) => ({
   activeIndicators: [],
   favoriteIndicators: ["sma", "ema", "rsi", "macd", "bollinger"],
   recentIndicators: [],
@@ -67,28 +82,50 @@ export const useChartAnalysisStore = create<ChartAnalysisState>((set) => ({
   undoStack: [],
   redoStack: [],
 
-  setActiveIndicators: (activeIndicators) => set({ activeIndicators }),
-
-  addOrEnableIndicator: (id, defaultSettings, backendId) =>
-    set((s) => {
-      const exists = s.activeIndicators.some((i) => i.id === id);
-      const recent = [id, ...s.recentIndicators.filter((r) => r !== id)].slice(0, 6);
-      if (exists) {
-        return { recentIndicators: recent };
-      }
-      return {
-        activeIndicators: [
-          ...s.activeIndicators,
-          { id, backendId, settings: { ...defaultSettings }, visibility: true },
-        ],
-        recentIndicators: recent,
-      };
+  setActiveIndicators: (items) =>
+    set({
+      activeIndicators: items.map((item) => ({
+        ...item,
+        instanceId: item.instanceId ?? nextInstanceId(item.id, item.backendId),
+      })),
     }),
 
-  updateIndicatorSettings: (id, settings, visibility) =>
+  addOrEnableIndicator: (id, defaultSettings, backendId) => {
+    const state = get();
+    const allowMultiple = MULTI_INSTANCE_INDICATORS.has(id);
+    const sameConfig = state.activeIndicators.find(
+      (i) =>
+        i.id === id &&
+        JSON.stringify(i.settings) === JSON.stringify(defaultSettings)
+    );
+    const existingSingle = !allowMultiple
+      ? state.activeIndicators.find((i) => i.id === id)
+      : sameConfig;
+
+    const recent = [id, ...state.recentIndicators.filter((r) => r !== id)].slice(0, 6);
+    if (existingSingle) {
+      set({ recentIndicators: recent });
+      return existingSingle;
+    }
+
+    const nextItem: ActiveIndicatorInstance = {
+      instanceId: nextInstanceId(id, backendId),
+      id,
+      backendId,
+      settings: { ...defaultSettings },
+      visibility: true,
+    };
+    set({
+      activeIndicators: [...state.activeIndicators, nextItem],
+      recentIndicators: recent,
+    });
+    return nextItem;
+  },
+
+  updateIndicatorSettings: (targetKey, settings, visibility) =>
     set((s) => ({
       activeIndicators: s.activeIndicators.map((item) =>
-        item.id === id
+        matchesInstance(item, targetKey)
           ? {
               ...item,
               settings: { ...item.settings, ...settings },
@@ -98,10 +135,22 @@ export const useChartAnalysisStore = create<ChartAnalysisState>((set) => ({
       ),
     })),
 
-  removeActiveIndicator: (id) =>
+  toggleIndicatorVisibility: (targetKey) =>
     set((s) => ({
-      activeIndicators: s.activeIndicators.filter((item) => item.id !== id),
-      editingIndicatorId: s.editingIndicatorId === id ? null : s.editingIndicatorId,
+      activeIndicators: s.activeIndicators.map((item) =>
+        matchesInstance(item, targetKey)
+          ? { ...item, visibility: !item.visibility }
+          : item
+      ),
+    })),
+
+  removeActiveIndicator: (targetKey) =>
+    set((s) => ({
+      activeIndicators: s.activeIndicators.filter(
+        (item) => !matchesInstance(item, targetKey)
+      ),
+      editingIndicatorId:
+        s.editingIndicatorId === targetKey ? null : s.editingIndicatorId,
     })),
 
   resetIndicators: () => set({ activeIndicators: [], editingIndicatorId: null }),
@@ -137,6 +186,36 @@ export const useChartAnalysisStore = create<ChartAnalysisState>((set) => ({
       redoStack: [],
       drawings: s.drawings.map((d) => (d.localId === localId ? { ...d, data } : d)),
     })),
+
+  duplicateDrawingLocal: (localId) => {
+    const state = get();
+    const source = state.drawings.find((d) => d.localId === localId);
+    if (!source) return null;
+    const offset = 0.03;
+    const dup: ChartDrawingItem = {
+      localId: `drw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      drawingType: source.drawingType,
+      data: {
+        ...source.data,
+        locked: false,
+        x1: Math.min(0.96, source.data.x1 + offset),
+        y1: Math.min(0.96, source.data.y1 + offset),
+        x2: Math.min(0.98, source.data.x2 + offset),
+        y2: Math.min(0.98, source.data.y2 + offset),
+        points: source.data.points?.map((p) => ({
+          x: Math.min(0.98, p.x + offset),
+          y: Math.min(0.98, p.y + offset),
+        })),
+      },
+    };
+    set({
+      undoStack: [...state.undoStack.slice(-29), state.drawings],
+      redoStack: [],
+      drawings: [...state.drawings, dup],
+      selectedDrawingId: dup.localId,
+    });
+    return dup;
+  },
 
   deleteDrawingLocal: (localId) =>
     set((s) => ({

@@ -69,3 +69,49 @@ class AssetSyncResultOut(BaseModel):
     added: int
     updated: int
     marked_unavailable: int
+
+
+class TimeframeOptionOut(BaseModel):
+    """Timeframe descriptor with per-asset availability flag."""
+
+    id: str
+    label: str
+    seconds: int
+    requires_subminute_feed: bool
+    available: bool
+
+
+class ChartPreferenceOut(BaseModel):
+    """Persisted user chart appearance, timezone, and workspace settings."""
+
+    selected_asset_id: int | None = None
+    selected_market_type: Literal["LIVE", "OTC"] | None = None
+    chart_type: Literal["candlestick", "line", "area", "bar", "heikin_ashi"] = "candlestick"
+    timeframe: str = "1m"
+    display_timezone: str = "UTC"
+    show_grid: bool = True
+    show_crosshair: bool = True
+    show_price_scale: bool = True
+    show_time_scale: bool = True
+    show_last_price_line: bool = True
+    up_color: str = "#20C997"
+    down_color: str = "#F05D5E"
+    background_color: str = "#050505"
+
+
+class ChartPreferenceUpdateRequest(BaseModel):
+    """Partial or full update payload for persisted chart preferences."""
+
+    selected_asset_id: int | None = None
+    selected_market_type: Literal["LIVE", "OTC"] | None = None
+    chart_type: Literal["candlestick", "line", "area", "bar", "heikin_ashi"] | None = None
+    timeframe: str | None = None
+    display_timezone: str | None = None
+    show_grid: bool | None = None
+    show_crosshair: bool | None = None
+    show_price_scale: bool | None = None
+    show_time_scale: bool | None = None
+    show_last_price_line: bool | None = None
+    up_color: str | None = None
+    down_color: str | None = None
+    background_color: str | None = None

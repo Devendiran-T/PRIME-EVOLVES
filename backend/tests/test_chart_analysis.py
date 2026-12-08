@@ -119,5 +119,132 @@ def test_drawings_and_templates_persistence_and_isolation(client: TestClient) ->
     assert len(applied.json()) == 1
     assert applied.json()[0]["indicator_name"] == "ema"
 
+
+def test_prd07_chart_indicators_aliases_sanitization_and_layouts(client: TestClient) -> None:
+    h1 = {"Authorization": f"Bearer {_login_user(client, 'layout1@example.com')}"}
+    h2 = {"Authorization": f"Bearer {_login_user(client, 'layout2@example.com')}"}
+
+    # Reject unsupported indicator & unsupported drawing type
+    bad_ind = client.post(
+        "/api/v1/chart/indicators",
+        headers=h1,
+        json={
+            "asset_id": 1,
+            "market_type": "LIVE",
+            "timeframe": "1m",
+            "indicator_name": "fake_oracle",
+            "configuration_json": {},
+            "visibility": True,
+        },
+    )
+    assert bad_ind.status_code == 422
+
+    bad_drw = client.post(
+        "/api/v1/chart/drawings",
+        headers=h1,
+        json={
+            "asset_id": 1,
+            "market_type": "LIVE",
+            "timeframe": "1m",
+            "drawing_type": "evil_widget",
+            "drawing_data_json": {"x1": 0.1, "y1": 0.1, "x2": 0.2, "y2": 0.2},
+        },
+    )
+    assert bad_drw.status_code == 422
+
+    # Sanitize script tags in text annotations
+    xss_drw = client.post(
+        "/api/v1/chart/drawings",
+        headers=h1,
+        json={
+            "asset_id": 1,
+            "market_type": "LIVE",
+            "timeframe": "1m",
+            "drawing_type": "text",
+            "drawing_data_json": {
+                "x1": 0.2,
+                "y1": 0.3,
+                "x2": 0.2,
+                "y2": 0.3,
+                "text": "<script>alert(1)</script>Support <b>zone</b>",
+                "color": "#D6A94F",
+                "lineWidth": 2,
+                "lineStyle": "solid",
+            },
+        },
+    )
+    assert xss_drw.status_code == 201
+    saved_text = xss_drw.json()["drawing_data_json"]["text"]
+    assert "<script>" not in saved_text
+    assert "&lt;b&gt;zone&lt;/b&gt;" in saved_text
+
+    # /api/v1/chart/indicators create + list + update + delete
+    ind_res = client.post(
+        "/api/v1/chart/indicators",
+        headers=h1,
+        json={
+            "asset_id": 1,
+            "market_type": "LIVE",
+            "timeframe": "1m",
+            "indicator_name": "ema",
+            "configuration_json": {"period": 20, "color": "#c8ff29"},
+            "visibility": True,
+        },
+    )
+    assert ind_res.status_code == 201
+    ind_id = ind_res.json()["id"]
+    listed = client.get(
+        "/api/v1/chart/indicators",
+        headers=h1,
+        params={"asset_id": 1, "market_type": "LIVE", "timeframe": "1m"},
+    )
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+
+    # Saved Chart Layouts CRUD + Duplicate + LIVE/OTC & Cross-User isolation
+    created_layout = client.post(
+        "/api/v1/chart/layouts",
+        headers=h1,
+        json={
+            "layout_name": "Gold Trend Pro",
+            "asset_id": 1,
+            "market_type": "LIVE",
+            "timeframe": "5m",
+            "is_default": True,
+            "layout_config_json": {
+                "indicators": [{"indicator_name": "ema", "configuration_json": {"period": 20}, "visibility": True}],
+                "drawings": [{"drawing_type": "trendline", "drawing_data_json": {"x1": 0.1, "y1": 0.2, "x2": 0.8, "y2": 0.5}}],
+                "chart_type": "candlestick",
+            },
+        },
+    )
+    assert created_layout.status_code == 201
+    layout_id = created_layout.json()["id"]
+
+    # Market isolation: OTC query returns empty
+    assert client.get("/api/v1/chart/layouts", headers=h1, params={"asset_id": 1, "market_type": "OTC"}).json() == []
+    assert len(client.get("/api/v1/chart/layouts", headers=h1, params={"asset_id": 1, "market_type": "LIVE"}).json()) == 1
+
+    # Rename & Duplicate
+    renamed = client.put(
+        f"/api/v1/chart/layouts/{layout_id}",
+        headers=h1,
+        json={"layout_name": "Gold Trend V2"},
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["layout_name"] == "Gold Trend V2"
+
+    dup = client.post(f"/api/v1/chart/layouts/{layout_id}/duplicate", headers=h1)
+    assert dup.status_code == 201
+    assert "(Copy)" in dup.json()["layout_name"]
+
+    # Cross-user isolation
+    assert client.get(f"/api/v1/chart/layouts/{layout_id}", headers=h2).status_code == 403
+    assert client.put(f"/api/v1/chart/layouts/{layout_id}", headers=h2, json={"layout_name": "Hack"}).status_code == 403
+    assert client.delete(f"/api/v1/chart/layouts/{layout_id}", headers=h2).status_code == 403
+
+    assert client.delete(f"/api/v1/chart/layouts/{layout_id}", headers=h1).status_code == 200
+    assert client.delete(f"/api/v1/chart/indicators/{ind_id}", headers=h1).status_code == 200
+
     # Drawings were NOT copied to asset 2
     assert client.get("/api/v1/chart/drawings", headers=h1, params={"asset_id": 2, "market_type": "LIVE", "timeframe": "5m"}).json() == []

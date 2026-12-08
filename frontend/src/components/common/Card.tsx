@@ -17,7 +17,7 @@ export function Card({
 }: CardProps) {
   return (
     <section
-      className={`rounded-xl border border-borderSubtle bg-surface p-5 ${className}`}
+      className={`rounded-xl border border-borderSubtle bg-obsidianCard p-5 transition-colors duration-200 hover:border-gold/30 ${className}`}
     >
       {(title || subtitle || actions) && (
         <header className="mb-4 flex flex-wrap items-start justify-between gap-2">

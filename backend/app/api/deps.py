@@ -57,6 +57,16 @@ def get_current_user(
     return user
 
 
+def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Return authenticated user when Authorization Bearer token is present, else None."""
+    if credentials is None:
+        return None
+    return get_current_user(credentials=credentials, db=db)
+
+
 def require_roles(*allowed_roles: str) -> Callable[[User], User]:
     """Dependency factory enforcing database-backed RBAC roles."""
 

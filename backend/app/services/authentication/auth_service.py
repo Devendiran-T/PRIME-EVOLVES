@@ -1,12 +1,15 @@
-"""Authentication, session rotation, verification, and password recovery service."""
+"""Authentication, session rotation, OTP verification, and password recovery service."""
 
-import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
-import os
+import hmac
+import secrets
+import time
+from urllib.parse import urlencode
 
 from app.core.config import get_settings
 from app.core.exceptions import (
+    AppException,
     ConflictException,
     ForbiddenException,
     NotFoundException,
@@ -16,7 +19,9 @@ from app.core.exceptions import (
 )
 from app.core.security import (
     create_access_token,
+    generate_otp_code,
     generate_secure_token,
+    hash_otp,
     hash_password,
     hash_token,
     normalize_email,
@@ -31,6 +36,8 @@ from app.repositories.user_repository import UserRepository
 from app.schemas.auth import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
+    GoogleOAuthStartResponse,
+    GoogleOAuthStatusResponse,
     LoginRequest,
     MessageResponse,
     RegisterRequest,
@@ -41,6 +48,7 @@ from app.schemas.auth import (
     TokenResponse,
     VerifyEmailRequest,
 )
+from app.services.authentication.email_delivery import send_auth_email
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -65,7 +73,7 @@ class LoginAttemptTracker:
             attempts.popleft()
         if len(attempts) >= settings.login_max_attempts:
             raise RateLimitException(
-                "Too many failed login attempts. Please try again later."
+                "Too many failed login attempts. Your login is temporarily locked; please try again later."
             )
 
     def record_failure(self, key: str) -> None:
@@ -75,11 +83,41 @@ class LoginAttemptTracker:
         self._failures.pop(key, None)
 
 
+class OtpRateLimiter:
+    """In-memory cooldown and hourly generation limiter keyed by normalized email."""
+
+    def __init__(self) -> None:
+        self._history: dict[str, deque[float]] = defaultdict(deque)
+
+    def check_and_record(self, email: str) -> None:
+        settings = get_settings()
+        now = time.monotonic()
+        entries = self._history[email]
+        while entries and now - entries[0] > 3600:
+            entries.popleft()
+
+        if entries:
+            elapsed = now - entries[-1]
+            if elapsed < settings.otp_resend_cooldown_seconds:
+                remaining = max(1, int(settings.otp_resend_cooldown_seconds - elapsed))
+                raise RateLimitException(
+                    f"Please wait {remaining} seconds before requesting another verification code."
+                )
+
+        if len(entries) >= settings.otp_max_generations_per_hour:
+            raise RateLimitException(
+                "Maximum OTP requests reached for this hour. Please try again later."
+            )
+
+        entries.append(now)
+
+
 login_attempt_tracker = LoginAttemptTracker()
+otp_rate_limiter = OtpRateLimiter()
 
 
 class AuthService:
-    """Handles registration, login, token rotation, recovery, and verification."""
+    """Handles registration, login, token rotation, recovery, and OTP verification."""
 
     def __init__(
         self,
@@ -94,7 +132,9 @@ class AuthService:
     def _assert_password_valid(self, password: str) -> None:
         errors = validate_password_policy(password)
         if errors:
-            raise ValidationException("Password does not meet policy requirements.", details=errors)
+            raise ValidationException(
+                "Password does not meet policy requirements.", details=errors
+            )
 
     def _issue_session_tokens(
         self,
@@ -132,6 +172,22 @@ class AuthService:
         )
         return token_resp, raw_refresh, ttl_days * 86400
 
+    def _create_verification_challenge(self, user: User) -> tuple[str, str]:
+        settings = get_settings()
+        self.auth_repo.invalidate_active_email_verifications(user.id)
+        raw_verify_token = generate_secure_token(32)
+        raw_otp = generate_otp_code(6)
+        expires_at = datetime.now(timezone.utc) + timedelta(
+            minutes=settings.otp_expire_minutes
+        )
+        self.auth_repo.create_email_verification_token(
+            user_id=user.id,
+            token_hash=hash_token(raw_verify_token),
+            otp_hash=hash_otp(user.id, raw_otp),
+            expires_at=expires_at,
+        )
+        return raw_verify_token, raw_otp
+
     def register(
         self,
         payload: RegisterRequest,
@@ -146,31 +202,38 @@ class AuthService:
         if self.user_repo.get_by_email(email) is not None:
             raise ConflictException("An account with this email already exists.")
 
-        auto_verify_dev = (
-            settings.app_env == "development"
-            and not settings.email_delivery_enabled
-            and not os.environ.get("PYTEST_CURRENT_TEST")
-        )
+        formatted_phone: str | None = None
+        if payload.phone:
+            raw_phone = payload.phone.strip()
+            if payload.country_code and not raw_phone.startswith("+"):
+                formatted_phone = f"{payload.country_code.strip()} {raw_phone}"
+            else:
+                formatted_phone = raw_phone
+
         user = self.user_repo.create_user(
             email=email,
             password_hash=hash_password(payload.password),
             full_name=payload.full_name.strip(),
-            phone=payload.phone.strip() if payload.phone else None,
+            phone=formatted_phone,
             country=payload.country.strip(),
             terms_accepted_at=datetime.now(timezone.utc),
-            status="ACTIVE" if auto_verify_dev else "PENDING_VERIFICATION",
-            email_verified=auto_verify_dev,
+            status="PENDING_VERIFICATION",
+            email_verified=False,
             default_role="USER",
         )
+        if payload.country_code and user.profile is not None:
+            user.profile.country_code = payload.country_code.strip()[:8]
 
-        raw_verify_token = generate_secure_token(32)
-        expires_at = datetime.now(timezone.utc) + timedelta(
-            hours=settings.email_verification_expire_hours
-        )
-        self.auth_repo.create_email_verification_token(
-            user_id=user.id,
-            token_hash=hash_token(raw_verify_token),
-            expires_at=expires_at,
+        raw_verify_token, raw_otp = self._create_verification_challenge(user)
+
+        send_auth_email(
+            to_email=user.email,
+            subject="PRIME EVOLVES — Your Email Verification Code",
+            body=(
+                f"Welcome to PRIME EVOLVES.\n\n"
+                f"Your 6-digit verification code is: {raw_otp}\n"
+                f"This code expires in {settings.otp_expire_minutes} minutes.\n"
+            ),
         )
 
         self.audit_repo.log(
@@ -188,12 +251,15 @@ class AuthService:
             and settings.app_env in {"development", "test"}
         )
         return RegisterResponse(
-            message="Registration successful. Please verify your email address.",
+            message="Registration successful. Enter the 6-digit code sent to your email.",
             user_id=user.id,
             email=user.email,
             status=user.status,
             email_verified=user.email_verified,
             dev_verification_token=raw_verify_token if expose_dev_token else None,
+            dev_verification_otp=raw_otp if expose_dev_token else None,
+            otp_expires_in_seconds=settings.otp_expire_minutes * 60,
+            resend_cooldown_seconds=settings.otp_resend_cooldown_seconds,
         )
 
     def login(
@@ -222,20 +288,13 @@ class AuthService:
             raise UnauthorizedException("Invalid email or password.")
 
         if user.status in {"BLOCKED", "DEACTIVATED"}:
-            raise ForbiddenException(f"Account is {user.status.lower()} and cannot sign in.")
+            raise ForbiddenException(
+                f"Account is {user.status.lower()} and cannot sign in."
+            )
         if user.status == "SUSPENDED":
             raise ForbiddenException("Account is suspended. Contact support.")
         if not user.email_verified or user.status == "PENDING_VERIFICATION":
-            settings = get_settings()
-            if (
-                settings.app_env == "development"
-                and not settings.email_delivery_enabled
-                and not os.environ.get("PYTEST_CURRENT_TEST")
-            ):
-                user.email_verified = True
-                user.status = "ACTIVE"
-            else:
-                raise ForbiddenException("Email address is not verified.")
+            raise ForbiddenException("Email address is not verified.")
 
         login_attempt_tracker.reset(attempt_key)
         user.last_login_at = datetime.now(timezone.utc)
@@ -272,7 +331,6 @@ class AuthService:
             raise UnauthorizedException("Invalid refresh token.")
 
         if record.revoked_at is not None:
-            # Reuse detected: revoke all sessions for the user
             self.auth_repo.revoke_all_user_sessions(record.user_id)
             self.audit_repo.log(
                 actor_user_id=record.user_id,
@@ -292,7 +350,6 @@ class AuthService:
         if user is None or user.status in {"BLOCKED", "DEACTIVATED", "SUSPENDED"}:
             raise ForbiddenException("Account is not permitted to refresh session.")
 
-        # Rotate token
         record.revoked_at = now
         token_resp, new_raw_refresh, max_age = self._issue_session_tokens(
             user,
@@ -347,6 +404,7 @@ class AuthService:
         dev_token: str | None = None
 
         if user is not None and user.status not in {"BLOCKED", "DEACTIVATED"}:
+            self.auth_repo.invalidate_active_password_resets(user.id)
             raw_token = generate_secure_token(32)
             expires_at = datetime.now(timezone.utc) + timedelta(
                 minutes=settings.password_reset_expire_minutes
@@ -355,6 +413,14 @@ class AuthService:
                 user_id=user.id,
                 token_hash=hash_token(raw_token),
                 expires_at=expires_at,
+            )
+            send_auth_email(
+                to_email=user.email,
+                subject="PRIME EVOLVES — Password Recovery",
+                body=(
+                    f"Use this single-use token to reset your password:\n{raw_token}\n"
+                    f"It expires in {settings.password_reset_expire_minutes} minutes.\n"
+                ),
             )
             self.audit_repo.log(
                 actor_user_id=user.id,
@@ -382,7 +448,11 @@ class AuthService:
     ) -> MessageResponse:
         self._assert_password_valid(payload.new_password)
         record = self.auth_repo.get_password_reset_by_hash(hash_token(payload.token))
-        if record is None or record.used_at is not None:
+        if (
+            record is None
+            or record.used_at is not None
+            or record.invalidated_at is not None
+        ):
             raise ValidationException("Invalid or already used password reset token.")
 
         now = datetime.now(timezone.utc)
@@ -395,6 +465,7 @@ class AuthService:
 
         user.password_hash = hash_password(payload.new_password)
         record.used_at = now
+        self.auth_repo.invalidate_active_password_resets(user.id)
         self.auth_repo.revoke_all_user_sessions(user.id)
 
         self.audit_repo.log(
@@ -412,17 +483,56 @@ class AuthService:
         *,
         ip_address: str | None = None,
     ) -> MessageResponse:
-        record = self.auth_repo.get_email_verification_by_hash(hash_token(payload.token))
-        if record is None or record.used_at is not None:
-            raise ValidationException("Invalid or already used verification token.")
-
+        settings = get_settings()
         now = datetime.now(timezone.utc)
-        if _as_utc(record.expires_at) <= now:
-            raise ValidationException("Verification token has expired.")
 
-        user = self.user_repo.get_by_id(record.user_id)
-        if user is None:
-            raise NotFoundException("User not found.")
+        if payload.token:
+            record = self.auth_repo.get_email_verification_by_hash(
+                hash_token(payload.token)
+            )
+            if (
+                record is None
+                or record.used_at is not None
+                or record.invalidated_at is not None
+            ):
+                raise ValidationException("Invalid or already used verification token.")
+            if _as_utc(record.expires_at) <= now:
+                raise ValidationException("Verification token has expired.")
+            user = self.user_repo.get_by_id(record.user_id)
+            if user is None:
+                raise NotFoundException("User not found.")
+        else:
+            email = normalize_email(str(payload.email))
+            user = self.user_repo.get_by_email(email)
+            if user is None:
+                raise ValidationException("Invalid or expired verification code.")
+
+            record = self.auth_repo.get_latest_active_email_verification(user.id)
+            if record is None or _as_utc(record.expires_at) <= now:
+                raise ValidationException("Invalid or expired verification code.")
+
+            if record.attempt_count >= settings.otp_max_attempts:
+                record.invalidated_at = now
+                self.user_repo.db.commit()
+                raise ValidationException(
+                    "Maximum verification attempts exceeded. Request a new code."
+                )
+
+            expected_hash = record.otp_hash or ""
+            actual_hash = hash_otp(user.id, str(payload.otp))
+            if not hmac.compare_digest(expected_hash, actual_hash):
+                record.attempt_count += 1
+                if record.attempt_count >= settings.otp_max_attempts:
+                    record.invalidated_at = now
+                self.audit_repo.log(
+                    actor_user_id=user.id,
+                    action="EMAIL_OTP_FAILED",
+                    resource_type="auth",
+                    ip_address=ip_address,
+                    status="FAILURE",
+                )
+                self.user_repo.db.commit()
+                raise ValidationException("Invalid or expired verification code.")
 
         user.email_verified = True
         if user.status == "PENDING_VERIFICATION":
@@ -446,18 +556,29 @@ class AuthService:
     ) -> MessageResponse:
         settings = get_settings()
         email = normalize_email(payload.email)
+        otp_rate_limiter.check_and_record(email)
+
         user = self.user_repo.get_by_email(email)
         dev_token: str | None = None
+        dev_otp: str | None = None
 
         if user is not None and not user.email_verified:
-            raw_token = generate_secure_token(32)
-            expires_at = datetime.now(timezone.utc) + timedelta(
-                hours=settings.email_verification_expire_hours
+            recent_count = self.auth_repo.count_recent_email_verifications(
+                user.id, datetime.now(timezone.utc) - timedelta(hours=1)
             )
-            self.auth_repo.create_email_verification_token(
-                user_id=user.id,
-                token_hash=hash_token(raw_token),
-                expires_at=expires_at,
+            if recent_count >= settings.otp_max_generations_per_hour:
+                raise RateLimitException(
+                    "Maximum OTP requests reached for this hour. Please try again later."
+                )
+
+            raw_token, raw_otp = self._create_verification_challenge(user)
+            send_auth_email(
+                to_email=user.email,
+                subject="PRIME EVOLVES — New Verification Code",
+                body=(
+                    f"Your new 6-digit verification code is: {raw_otp}\n"
+                    f"This code expires in {settings.otp_expire_minutes} minutes.\n"
+                ),
             )
             self.audit_repo.log(
                 actor_user_id=user.id,
@@ -471,10 +592,13 @@ class AuthService:
                 and settings.app_env in {"development", "test"}
             ):
                 dev_token = raw_token
+                dev_otp = raw_otp
 
         return MessageResponse(
-            message="If the account requires verification, a new verification token has been issued.",
+            message="If the account requires verification, a new 6-digit code has been issued.",
             dev_token=dev_token,
+            dev_otp=dev_otp,
+            cooldown_seconds=settings.otp_resend_cooldown_seconds,
         )
 
     def change_password(
@@ -531,3 +655,40 @@ class AuthService:
             )
             self.user_repo.db.commit()
         return MessageResponse(message="Session revoked.")
+
+    def get_google_oauth_status(self) -> GoogleOAuthStatusResponse:
+        settings = get_settings()
+        if settings.google_oauth_enabled:
+            return GoogleOAuthStatusResponse(
+                enabled=True,
+                message="Google OAuth is enabled.",
+            )
+        return GoogleOAuthStatusResponse(
+            enabled=False,
+            message="Google OAuth is disabled. Configure GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, and GOOGLE_OAUTH_REDIRECT_URI to enable it.",
+        )
+
+    def start_google_oauth(self) -> GoogleOAuthStartResponse:
+        settings = get_settings()
+        if not settings.google_oauth_enabled:
+            raise AppException(
+                "Google OAuth is not configured on this server.",
+                status_code=503,
+                error_code="OAUTH_NOT_CONFIGURED",
+            )
+        state = secrets.token_urlsafe(32)
+        params = urlencode(
+            {
+                "client_id": settings.google_oauth_client_id,
+                "redirect_uri": settings.google_oauth_redirect_uri,
+                "response_type": "code",
+                "scope": "openid email profile",
+                "state": state,
+                "access_type": "offline",
+                "prompt": "consent",
+            }
+        )
+        return GoogleOAuthStartResponse(
+            authorization_url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}",
+            state=state,
+        )

@@ -8,6 +8,7 @@ interface ChartTypeSelectorProps {
 const CHART_TYPES: { id: ChartType; label: string }[] = [
   { id: "candlestick", label: "Candlestick" },
   { id: "line", label: "Line" },
+  { id: "area", label: "Area" },
   { id: "bar", label: "Bar" },
   { id: "heikin_ashi", label: "Heikin Ashi" },
 ];

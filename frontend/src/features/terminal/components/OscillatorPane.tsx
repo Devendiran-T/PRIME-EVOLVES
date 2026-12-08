@@ -1,6 +1,7 @@
 import {
   ColorType,
   CrosshairMode,
+  LineStyle,
   createChart,
   type IChartApi,
   type UTCTimestamp,
@@ -48,6 +49,7 @@ export function OscillatorPane({
     });
     chartRef.current = chart;
 
+    let primarySeriesCreated = false;
     for (const s of result.series) {
       if (s.seriesType === "histogram") {
         const hist = chart.addHistogramSeries({ color: s.color });
@@ -69,6 +71,19 @@ export function OscillatorPane({
             value: p.value,
           }))
         );
+        if (!primarySeriesCreated && result.referenceLines?.length) {
+          for (const ref of result.referenceLines) {
+            line.createPriceLine({
+              price: ref.value,
+              color: ref.color,
+              lineWidth: 1,
+              lineStyle: LineStyle.Dashed,
+              axisLabelVisible: true,
+              title: ref.label ?? "",
+            });
+          }
+          primarySeriesCreated = true;
+        }
       }
     }
     chart.timeScale().fitContent();
@@ -89,10 +104,24 @@ export function OscillatorPane({
     };
   }, [collapsed, result]);
 
+  const latestValues = result.series
+    .map((s) => {
+      const last = s.points[s.points.length - 1];
+      return last ? `${s.label}: ${last.value.toFixed(2)}` : null;
+    })
+    .filter((v): v is string => Boolean(v));
+
   return (
     <div className="border-t border-borderSubtle bg-canvas">
-      <div className="flex items-center justify-between bg-surface/60 px-3 py-1 text-[11px]">
-        <span className="font-mono font-semibold text-slate-200">{title}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-surface/60 px-3 py-1 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono font-semibold text-slate-200">{title}</span>
+          {latestValues.length > 0 && (
+            <span className="font-mono text-[10px] text-champagne">
+              {latestValues.join(" · ")}
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-1">
           <button
             type="button"

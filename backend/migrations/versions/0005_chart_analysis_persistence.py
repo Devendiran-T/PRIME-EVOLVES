@@ -25,7 +25,7 @@ TABLE_KWARGS = {
 def upgrade() -> None:
     op.create_table(
         "user_chart_preferences",
-        sa.Column("id", sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column("id", sa.BigInteger().with_variant(sa.Integer, "sqlite"), autoincrement=True, nullable=False),
         sa.Column("user_id", sa.BigInteger(), nullable=False),
         sa.Column("chart_type", sa.String(length=32), nullable=False, server_default="candlestick"),
         sa.Column("timeframe", sa.String(length=16), nullable=False, server_default="1m"),
@@ -39,7 +39,7 @@ def upgrade() -> None:
 
     op.create_table(
         "user_indicator_settings",
-        sa.Column("id", sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column("id", sa.BigInteger().with_variant(sa.Integer, "sqlite"), autoincrement=True, nullable=False),
         sa.Column("user_id", sa.BigInteger(), nullable=False),
         sa.Column("asset_id", sa.BigInteger(), nullable=False),
         sa.Column("market_type", sa.String(length=16), nullable=False),
@@ -63,7 +63,7 @@ def upgrade() -> None:
 
     op.create_table(
         "user_chart_drawings",
-        sa.Column("id", sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column("id", sa.BigInteger().with_variant(sa.Integer, "sqlite"), autoincrement=True, nullable=False),
         sa.Column("user_id", sa.BigInteger(), nullable=False),
         sa.Column("asset_id", sa.BigInteger(), nullable=False),
         sa.Column("market_type", sa.String(length=16), nullable=False),
@@ -86,7 +86,7 @@ def upgrade() -> None:
 
     op.create_table(
         "user_chart_templates",
-        sa.Column("id", sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column("id", sa.BigInteger().with_variant(sa.Integer, "sqlite"), autoincrement=True, nullable=False),
         sa.Column("user_id", sa.BigInteger(), nullable=False),
         sa.Column("template_name", sa.String(length=120), nullable=False),
         sa.Column("configuration_json", sa.JSON(), nullable=False),

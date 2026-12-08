@@ -10,9 +10,16 @@ from app.models.auth import (
 from app.models.base import Base
 from app.models.chart_analysis import (
     UserChartDrawing,
+    UserChartLayout,
     UserChartPreference,
     UserChartTemplate,
     UserIndicatorSetting,
+)
+from app.models.kyc import (
+    KycDocument,
+    KycReviewHistory,
+    KycSubmission,
+    UserNotification,
 )
 from app.models.market import (
     Asset,
@@ -25,9 +32,15 @@ from app.models.market import (
     ProviderStatusRecord,
     UserFavoriteAsset,
 )
+from app.models.provider_execution import (
+    ProviderExecutionEvent,
+    ProviderHealthLog,
+    ProviderOrderRequest,
+)
 from app.models.system import AuditLog, SystemSetting
 from app.models.trading import (
     DemoLedger,
+    DemoOrderRequest,
     SettlementJob,
     Trade,
     TradeContractConfig,
@@ -36,10 +49,70 @@ from app.models.trading import (
 )
 from app.models.user import User, UserProfile, UserRole
 from app.models.wallet import (
+    CurrencyConfig,
     DemoWallet,
     DemoWalletAdjustment,
     DemoWalletResetHistory,
     DemoWalletTransaction,
+    LedgerEntry,
+    LedgerJournal,
+    WalletAccount,
+    WalletAuditLog,
+)
+from app.modules.deposits.models import (
+    Deposit,
+    DepositLedgerEntry,
+    DepositStatusHistory,
+    PaymentMethod,
+    PaymentProvider,
+    PaymentWebhookEvent,
+    SandboxFundingWallet,
+)
+from app.modules.withdrawals.models import (
+    PayoutDestination,
+    PayoutMethod,
+    PayoutProviderEvent,
+    Withdrawal,
+    WithdrawalLedgerEntry,
+    WithdrawalStatusHistory,
+)
+from app.modules.promotions.models import (
+    PromotionalClaim,
+    PromotionalCode,
+    PromotionalLedgerEntry,
+    PromotionalReward,
+    PromotionCampaign,
+    PromotionStatusHistory,
+    ReferralAttribution,
+    ReferralCode,
+    ReferralReward,
+)
+from app.modules.admin.models import (
+    AdminAuditLog,
+    AdminMfaSetting,
+    AdminPermission,
+    AdminRole,
+    AdminRolePermission,
+    AdminUserRole,
+    OperationalFeatureFlag,
+)
+from app.modules.compliance.models import (
+    ComplianceApprovalGate,
+    ComplianceGateAudit,
+    UserPrivacyRequest,
+)
+from app.modules.history.models import HistoryExportJob
+from app.modules.notifications.models import (
+    NotificationDeliveryLog,
+    NotificationPreference,
+)
+from app.modules.support.models import (
+    SupportAttachment,
+    SupportConversation,
+    SupportFaqArticle,
+    SupportMessage,
+    SupportTicket,
+    SupportTicketStatusHistory,
 )
 
 __all__ = [
@@ -62,15 +135,20 @@ __all__ = [
     "MarketQuote",
     "MarketCandle",
     "ProviderStatusRecord",
+    "ProviderHealthLog",
+    "ProviderOrderRequest",
+    "ProviderExecutionEvent",
     "Trade",
     "TradePriceSnapshot",
     "TradeContractConfig",
     "TradeEvent",
     "DemoLedger",
+    "DemoOrderRequest",
     "SettlementJob",
     "UserChartPreference",
     "UserIndicatorSetting",
     "UserChartDrawing",
+    "UserChartLayout",
     "UserChartTemplate",
     "SystemSetting",
     "AuditLog",
@@ -78,4 +156,54 @@ __all__ = [
     "DemoWalletTransaction",
     "DemoWalletAdjustment",
     "DemoWalletResetHistory",
+    "CurrencyConfig",
+    "WalletAccount",
+    "LedgerJournal",
+    "LedgerEntry",
+    "WalletAuditLog",
+    "KycSubmission",
+    "KycDocument",
+    "KycReviewHistory",
+    "UserNotification",
+    "PaymentProvider",
+    "PaymentMethod",
+    "SandboxFundingWallet",
+    "Deposit",
+    "PaymentWebhookEvent",
+    "DepositStatusHistory",
+    "DepositLedgerEntry",
+    "PayoutMethod",
+    "PayoutDestination",
+    "Withdrawal",
+    "WithdrawalStatusHistory",
+    "PayoutProviderEvent",
+    "WithdrawalLedgerEntry",
+    "PromotionCampaign",
+    "PromotionalCode",
+    "PromotionalClaim",
+    "PromotionalReward",
+    "PromotionalLedgerEntry",
+    "ReferralCode",
+    "ReferralAttribution",
+    "ReferralReward",
+    "PromotionStatusHistory",
+    "HistoryExportJob",
+    "NotificationPreference",
+    "NotificationDeliveryLog",
+    "SupportTicket",
+    "SupportMessage",
+    "SupportAttachment",
+    "SupportConversation",
+    "SupportFaqArticle",
+    "SupportTicketStatusHistory",
+    "AdminRole",
+    "AdminPermission",
+    "AdminRolePermission",
+    "AdminUserRole",
+    "AdminMfaSetting",
+    "AdminAuditLog",
+    "OperationalFeatureFlag",
+    "ComplianceApprovalGate",
+    "ComplianceGateAudit",
+    "UserPrivacyRequest",
 ]

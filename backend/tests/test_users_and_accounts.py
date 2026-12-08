@@ -119,11 +119,15 @@ def test_rbac_and_blocked_user_enforcement(
 
     # Regular USER cannot access admin routes
     assert client.get("/api/v1/admin/users", headers=headers).status_code == 403
+    assert client.get("/api/v1/admin/overview", headers=headers).status_code == 403
 
     # Grant ADMIN role in database -> allowed
     db_session.add(UserRole(user_id=uid, role_name="ADMIN", status="ACTIVE"))
     db_session.commit()
     assert client.get("/api/v1/admin/users", headers=headers).status_code == 200
+    overview = client.get("/api/v1/admin/overview", headers=headers)
+    assert overview.status_code == 200
+    assert overview.json()["real_trading_enabled"] is False
 
     # Block user -> existing valid JWT immediately rejected on protected endpoints
     user = db_session.get(User, uid)

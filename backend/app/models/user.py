@@ -1,8 +1,8 @@
 """User, profile, and role ORM models."""
 
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, PKType, TimestampMixin
@@ -27,6 +27,10 @@ class User(Base, TimestampMixin):
         String(32), nullable=False, default="PENDING_VERIFICATION"
     )
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    phone_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    kyc_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="NOT_STARTED"
+    )
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -59,12 +63,21 @@ class UserProfile(Base, TimestampMixin):
     first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
     country_code: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    nationality: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    postal_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    residential_address: Mapped[str | None] = mapped_column(String(255), nullable=True)
     preferred_language: Mapped[str] = mapped_column(
         String(16), nullable=False, default="en"
     )
     timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
     avatar_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    profile_photo_reference: Mapped[str | None] = mapped_column(
+        String(255), nullable=True
+    )
 
     user: Mapped["User"] = relationship(back_populates="profile")
 

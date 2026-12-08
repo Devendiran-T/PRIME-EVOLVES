@@ -23,6 +23,14 @@ COINBASE_GRANULARITY: dict[str, int] = {
     "5m": 300,
     "15m": 900,
     "1h": 3600,
+    "1d": 86400,
+}
+
+COINBASE_AGGREGATION_SOURCE: dict[str, tuple[str, int]] = {
+    "2m": ("1m", 60),
+    "30m": ("15m", 900),
+    "4h": ("1h", 3600),
+    "1w": ("1d", 86400),
 }
 
 SUPPORTED_CRYPTO_PAIRS: list[tuple[str, str, str, str]] = [
@@ -91,7 +99,17 @@ class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
                 base_currency=base,
                 quote_currency="USD",
                 price_precision=2,
-                supported_timeframes=["1m", "2m", "5m", "15m", "1h"],
+                supported_timeframes=[
+                    "1m",
+                    "2m",
+                    "5m",
+                    "15m",
+                    "30m",
+                    "1h",
+                    "4h",
+                    "1d",
+                    "1w",
+                ],
             )
             for psym, sym, name, base in SUPPORTED_CRYPTO_PAIRS
         ]
@@ -152,9 +170,8 @@ class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
         end_time: datetime | None = None,
         limit: int = 100,
     ) -> list[StandardizedCandle]:
-        # Aggregate 1m -> 2m cleanly when 2m is requested
-        needs_2m_aggregation = timeframe == "2m"
-        granularity = 60 if needs_2m_aggregation else COINBASE_GRANULARITY.get(timeframe)
+        agg_source = COINBASE_AGGREGATION_SOURCE.get(timeframe)
+        granularity = agg_source[1] if agg_source else COINBASE_GRANULARITY.get(timeframe)
         if granularity is None:
             return []
 
@@ -184,7 +201,7 @@ class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
             return []
 
         candles: list[StandardizedCandle] = []
-        base_tf = "1m" if needs_2m_aggregation else timeframe
+        base_tf = agg_source[0] if agg_source else timeframe
         for row in raw_rows:
             # Coinbase format: [time, low, high, open, close, volume]
             if not isinstance(row, list) or len(row) < 6:
@@ -207,8 +224,8 @@ class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
                 continue
 
         ordered = filter_and_sort_candles(candles)
-        if needs_2m_aggregation:
-            ordered = aggregate_candles(ordered, "2m")
+        if agg_source:
+            ordered = aggregate_candles(ordered, timeframe)
 
         self._connected = True
         self._status = "CONNECTED"

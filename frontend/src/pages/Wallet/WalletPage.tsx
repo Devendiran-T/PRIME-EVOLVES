@@ -1,6 +1,8 @@
-import { ArrowUpRight, ShieldCheck } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowUpRight, Lock, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { walletService } from "../../services/walletService";
 import { BalanceHistoryChart } from "../../components/wallet/BalanceHistoryChart";
 import { DemoResetDialog } from "../../components/wallet/DemoResetDialog";
 import { StatementExport } from "../../components/wallet/StatementExport";
@@ -19,6 +21,7 @@ import type {
 } from "../../types/wallet";
 
 export function WalletPage() {
+  const [walletMode, setWalletMode] = useState<"DEMO" | "LIVE">("DEMO");
   const [range, setRange] = useState<AnalyticsRange>("30d");
   const [page, setPage] = useState(1);
   const [scope, setScope] = useState<WalletFilterScope>("ALL");
@@ -43,6 +46,13 @@ export function WalletPage() {
 
   const summary = summaryQuery.data;
 
+  const reconciliationQuery = useQuery({
+    queryKey: ["wallet-reconciliation", summary?.wallet.id],
+    queryFn: () => walletService.getWalletReconciliation(summary!.wallet.id),
+    enabled: Boolean(summary?.wallet.id),
+    retry: false,
+  });
+
   const handleResetConfirm = (reason: string) => {
     resetMutation.mutate(reason, {
       onSuccess: () => {
@@ -56,12 +66,12 @@ export function WalletPage() {
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight text-white">
               PRIME EVOLVES Wallet
             </h1>
             <span className="rounded-full border border-gold/40 bg-gold/15 px-3 py-0.5 text-[11px] font-bold tracking-wider text-champagne">
-              DEMO
+              DEMO FUNDS — VIRTUAL BALANCE
             </span>
           </div>
           <p className="mt-1 text-xs text-zinc-400">
@@ -75,6 +85,18 @@ export function WalletPage() {
             Real-Money Funding Disabled
           </span>
           <Link
+            to={ROUTES.DEPOSIT}
+            className="inline-flex items-center gap-1.5 rounded-full border border-borderSubtle bg-obsidianPanel px-3.5 py-1.5 text-xs font-medium text-white transition hover:border-gold/40"
+          >
+            Deposit
+          </Link>
+          <Link
+            to={ROUTES.WITHDRAW}
+            className="inline-flex items-center gap-1.5 rounded-full border border-borderSubtle bg-obsidianPanel px-3.5 py-1.5 text-xs font-medium text-white transition hover:border-gold/40"
+          >
+            Withdraw
+          </Link>
+          <Link
             to={ROUTES.TERMINAL}
             className="inline-flex items-center gap-1.5 rounded-full border border-gold/35 bg-gold/10 px-4 py-1.5 text-xs font-semibold text-champagne transition hover:bg-gold/20"
           >
@@ -84,6 +106,60 @@ export function WalletPage() {
         </div>
       </div>
 
+      {/* Account Type Selector: DEMO WALLET vs LIVE WALLET (Inactive) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-[#101010] p-2">
+        <div className="inline-flex rounded-xl bg-[#070707] p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setWalletMode("DEMO")}
+            aria-pressed={walletMode === "DEMO"}
+            className={`rounded-lg px-4 py-1.5 font-semibold transition ${
+              walletMode === "DEMO"
+                ? "border border-gold/40 bg-gold/20 text-champagne"
+                : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            DEMO WALLET
+          </button>
+          <button
+            type="button"
+            onClick={() => setWalletMode("LIVE")}
+            aria-pressed={walletMode === "LIVE"}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 font-semibold transition ${
+              walletMode === "LIVE"
+                ? "border border-rose-500/40 bg-rose-500/20 text-rose-300"
+                : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            <Lock className="h-3.5 w-3.5" />
+            <span>LIVE WALLET</span>
+          </button>
+        </div>
+        <span className="px-2 font-mono text-[11px] text-zinc-400">
+          Reconciliation:{" "}
+          <strong className="text-[#20C997]">
+            {reconciliationQuery.data?.status ??
+              (summary?.reconciled ? "MATCHED" : "PENDING")}
+          </strong>
+        </span>
+      </div>
+
+      {walletMode === "LIVE" ? (
+        <div className="rounded-2xl border border-rose-500/30 bg-[#151515] p-6">
+          <div className="flex items-start gap-3">
+            <Lock className="mt-0.5 h-5 w-5 text-rose-400" />
+            <div className="space-y-1.5">
+              <h2 className="text-base font-bold text-white">
+                Live Wallet Inactive — Authorization Required
+              </h2>
+              <p className="text-xs leading-relaxed text-zinc-400">
+                Real-money deposits, withdrawals, live trading funding, and demo-to-live transfers remain disabled until regulatory authorization, jurisdiction approval, and regulated payment provider integrations are configured.
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Main Balance Card */}
       <WalletBalanceCard
         summary={summary}
@@ -190,6 +266,8 @@ export function WalletPage() {
           onSelectTransaction={setSelectedTx}
         />
       </div>
+        </>
+      )}
 
       {/* Modals */}
       <DemoResetDialog

@@ -291,3 +291,89 @@ def test_market_data_endpoints_and_separation(
     prov_resp = client.get("/api/v1/markets/providers/status")
     assert prov_resp.status_code == 200
     assert len(prov_resp.json()) >= 6
+
+
+def test_prd06_market_data_endpoints_timeframes_and_preferences(
+    client: TestClient,
+) -> None:
+    assets = client.get("/api/v1/markets/assets", params={"page_size": 100}).json()["items"]
+    btc = next(a for a in assets if a["symbol"] == "BTC/USD")
+
+    # Timeframes catalog marks sub-minute disabled unless supported
+    tf_resp = client.get("/api/v1/market-data/timeframes", params={"asset_id": btc["id"]})
+    assert tf_resp.status_code == 200
+    tf_map = {t["id"]: t for t in tf_resp.json()}
+    assert tf_map["5s"]["available"] is False
+    assert tf_map["1m"]["available"] is True
+    assert tf_map["30m"]["available"] is True
+    assert tf_map["4h"]["available"] is True
+    assert tf_map["1d"]["available"] is True
+    assert tf_map["1w"]["available"] is True
+
+    # Unsupported sub-minute timeframe history rejected cleanly
+    bad_tf = client.get(
+        f"/api/v1/market-data/history/{btc['id']}",
+        params={"market_type": "LIVE", "timeframe": "5s"},
+    )
+    assert bad_tf.status_code == 422
+
+    # Market data status summary
+    status_resp = client.get("/api/v1/market-data/status")
+    assert status_resp.status_code == 200
+    assert status_resp.json()["otc_available"] is False
+
+    # Unauthenticated chart preferences rejected
+    assert client.get("/api/v1/market-data/preferences").status_code == 401
+
+    # Register & authenticate to test chart preference persistence
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Chart Pref User",
+            "email": "chartpref@example.com",
+            "password": "StrongPass!123",
+            "confirm_password": "StrongPass!123",
+            "country": "US",
+            "terms_accepted": True,
+        },
+    )
+    assert reg.status_code == 201
+    token = reg.json()["dev_verification_token"]
+    assert client.post("/api/v1/auth/verify-email", json={"token": token}).status_code == 200
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "chartpref@example.com", "password": "StrongPass!123"},
+    )
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    get_def = client.get("/api/v1/market-data/preferences", headers=headers)
+    assert get_def.status_code == 200
+    assert get_def.json()["chart_type"] == "candlestick"
+    assert get_def.json()["display_timezone"] == "UTC"
+
+    put_resp = client.put(
+        "/api/v1/market-data/preferences",
+        headers=headers,
+        json={
+            "selected_asset_id": btc["id"],
+            "selected_market_type": "LIVE",
+            "chart_type": "area",
+            "timeframe": "15m",
+            "display_timezone": "Asia/Kolkata",
+            "show_grid": False,
+            "up_color": "#D6A94F",
+        },
+    )
+    assert put_resp.status_code == 200
+    body = put_resp.json()
+    assert body["chart_type"] == "area"
+    assert body["display_timezone"] == "Asia/Kolkata"
+    assert body["show_grid"] is False
+    assert body["up_color"] == "#D6A94F"
+
+    # Re-fetch confirms DB persistence
+    reloaded = client.get("/api/v1/market-data/preferences", headers=headers)
+    assert reloaded.status_code == 200
+    assert reloaded.json()["chart_type"] == "area"
+    assert reloaded.json()["display_timezone"] == "Asia/Kolkata"
+

@@ -53,6 +53,7 @@ from app.services.wallet.wallet_constants import (
     TX_INITIAL_DEMO_CREDIT,
     TX_STATUS_COMPLETED,
 )
+from app.services.wallet.ledger_service import LedgerService
 from app.services.wallet.wallet_reconciliation_service import WalletReconciliationService
 
 
@@ -71,6 +72,7 @@ class WalletService:
         self.db = db
         self.audit_repo = AuditRepository(db)
         self.reconciler = WalletReconciliationService(db)
+        self.ledger = LedgerService(db)
 
     def _get_configured_initial_balance(self) -> Decimal:
         row = self.db.scalar(
@@ -160,10 +162,11 @@ class WalletService:
             )
         )
         if existing_tx is None and seed_balance > Decimal("0"):
+            init_ref = _new_tx_ref("INIT")
             self.db.add(
                 DemoWalletTransaction(
                     wallet_id=wallet.id,
-                    transaction_reference=_new_tx_ref("INIT"),
+                    transaction_reference=init_ref,
                     transaction_type=TX_INITIAL_DEMO_CREDIT,
                     amount=seed_balance,
                     previous_balance=Decimal("0.00000000"),
@@ -176,6 +179,18 @@ class WalletService:
                 )
             )
             self.db.flush()
+            self.ledger.post_balanced_journal(
+                wallet=wallet,
+                user_id=user_id,
+                transaction_reference=init_ref,
+                transaction_type=TX_INITIAL_DEMO_CREDIT,
+                idempotency_key=f"jrn:{init_key}",
+                description=f"Initial virtual DEMO credit ({seed_balance:.2f} {account.currency})",
+                lines=[
+                    ("SYSTEM_VIRTUAL_TREASURY", seed_balance, Decimal("0")),
+                    ("AVAILABLE_DEMO", Decimal("0"), seed_balance),
+                ],
+            )
         return wallet
 
     def _resolve_user_demo_account(
@@ -436,9 +451,10 @@ class WalletService:
             wallet.available_balance + wallet.reserved_balance
         ).quantize(Decimal("0.00000001"))
 
+        rsv_ref = _new_tx_ref("RSV")
         tx = DemoWalletTransaction(
             wallet_id=wallet.id,
-            transaction_reference=_new_tx_ref("RSV"),
+            transaction_reference=rsv_ref,
             transaction_type=TX_DEMO_TRADE_RESERVATION,
             amount=-amount,
             previous_balance=prev_available,
@@ -451,6 +467,18 @@ class WalletService:
         )
         self.db.add(tx)
         self.db.flush()
+        self.ledger.post_balanced_journal(
+            wallet=wallet,
+            user_id=wallet.user_id,
+            transaction_reference=rsv_ref,
+            transaction_type=TX_DEMO_TRADE_RESERVATION,
+            idempotency_key=f"jrn:{idempotency_key}",
+            description=tx.description,
+            lines=[
+                ("AVAILABLE_DEMO", amount, Decimal("0")),
+                ("RESERVED_DEMO", Decimal("0"), amount),
+            ],
+        )
         return wallet, tx
 
     def settle_trade_result(
@@ -504,9 +532,10 @@ class WalletService:
                 wallet.current_balance = (
                     wallet.available_balance + wallet.reserved_balance
                 ).quantize(Decimal("0.00000001"))
+                rel_ref = _new_tx_ref("REL")
                 rel_tx = DemoWalletTransaction(
                     wallet_id=wallet.id,
-                    transaction_reference=_new_tx_ref("REL"),
+                    transaction_reference=rel_ref,
                     transaction_type=TX_DEMO_TRADE_RELEASE,
                     amount=stake_amount,
                     previous_balance=prev_avail,
@@ -518,6 +547,18 @@ class WalletService:
                     idempotency_key=rel_key,
                 )
                 self.db.add(rel_tx)
+                self.ledger.post_balanced_journal(
+                    wallet=wallet,
+                    user_id=wallet.user_id,
+                    transaction_reference=rel_ref,
+                    transaction_type=TX_DEMO_TRADE_RELEASE,
+                    idempotency_key=f"jrn:{rel_key}",
+                    description=rel_tx.description,
+                    lines=[
+                        ("RESERVED_DEMO", stake_amount, Decimal("0")),
+                        ("AVAILABLE_DEMO", Decimal("0"), stake_amount),
+                    ],
+                )
                 recorded.append(rel_tx)
             else:
                 recorded.append(existing_rel)
@@ -538,9 +579,10 @@ class WalletService:
                     wallet.current_balance = (
                         wallet.available_balance + wallet.reserved_balance
                     ).quantize(Decimal("0.00000001"))
+                    win_ref = _new_tx_ref("PRF")
                     win_tx = DemoWalletTransaction(
                         wallet_id=wallet.id,
-                        transaction_reference=_new_tx_ref("PRF"),
+                        transaction_reference=win_ref,
                         transaction_type=TX_DEMO_TRADE_PROFIT,
                         amount=profit_loss,
                         previous_balance=prev_avail,
@@ -552,6 +594,18 @@ class WalletService:
                         idempotency_key=win_key,
                     )
                     self.db.add(win_tx)
+                    self.ledger.post_balanced_journal(
+                        wallet=wallet,
+                        user_id=wallet.user_id,
+                        transaction_reference=win_ref,
+                        transaction_type=TX_DEMO_TRADE_PROFIT,
+                        idempotency_key=f"jrn:{win_key}",
+                        description=win_tx.description,
+                        lines=[
+                            ("DEMO_PNL_POOL", profit_loss, Decimal("0")),
+                            ("AVAILABLE_DEMO", Decimal("0"), profit_loss),
+                        ],
+                    )
                     recorded.append(win_tx)
                 else:
                     recorded.append(existing_win)
@@ -573,9 +627,10 @@ class WalletService:
                 wallet.current_balance = (
                     wallet.available_balance + wallet.reserved_balance
                 ).quantize(Decimal("0.00000001"))
+                loss_ref = _new_tx_ref("LSS")
                 loss_tx = DemoWalletTransaction(
                     wallet_id=wallet.id,
-                    transaction_reference=_new_tx_ref("LSS"),
+                    transaction_reference=loss_ref,
                     transaction_type=TX_DEMO_TRADE_LOSS,
                     amount=-stake_amount,
                     previous_balance=prev_total,
@@ -587,6 +642,18 @@ class WalletService:
                     idempotency_key=loss_key,
                 )
                 self.db.add(loss_tx)
+                self.ledger.post_balanced_journal(
+                    wallet=wallet,
+                    user_id=wallet.user_id,
+                    transaction_reference=loss_ref,
+                    transaction_type=TX_DEMO_TRADE_LOSS,
+                    idempotency_key=f"jrn:{loss_key}",
+                    description=loss_tx.description,
+                    lines=[
+                        ("RESERVED_DEMO", stake_amount, Decimal("0")),
+                        ("DEMO_PNL_POOL", Decimal("0"), stake_amount),
+                    ],
+                )
                 recorded.append(loss_tx)
             else:
                 recorded.append(existing_loss)
@@ -682,6 +749,27 @@ class WalletService:
                 "reason": reason,
             },
         )
+        if delta != Decimal("0"):
+            rst_lines = (
+                [
+                    ("SYSTEM_VIRTUAL_TREASURY", delta, Decimal("0")),
+                    ("AVAILABLE_DEMO", Decimal("0"), delta),
+                ]
+                if delta > Decimal("0")
+                else [
+                    ("AVAILABLE_DEMO", abs(delta), Decimal("0")),
+                    ("SYSTEM_VIRTUAL_TREASURY", Decimal("0"), abs(delta)),
+                ]
+            )
+            self.ledger.post_balanced_journal(
+                wallet=locked_wallet,
+                user_id=user.id,
+                transaction_reference=tx_ref,
+                transaction_type=TX_DEMO_BALANCE_RESET,
+                idempotency_key=f"jrn:{tx_ref}",
+                description=f"Virtual demo balance reset: {reason}",
+                lines=rst_lines,
+            )
         self.db.commit()
         self.db.refresh(locked_wallet)
         self.db.refresh(locked_account)
@@ -757,6 +845,26 @@ class WalletService:
             resource_id=str(wallet.id),
             ip_address=ip_address,
             details={"amount": str(amount), "reason": reason, "reference": adj_ref},
+        )
+        adj_lines = (
+            [
+                ("SYSTEM_VIRTUAL_TREASURY", amount, Decimal("0")),
+                ("AVAILABLE_DEMO", Decimal("0"), amount),
+            ]
+            if amount > Decimal("0")
+            else [
+                ("AVAILABLE_DEMO", abs(amount), Decimal("0")),
+                ("SYSTEM_VIRTUAL_TREASURY", Decimal("0"), abs(amount)),
+            ]
+        )
+        self.ledger.post_balanced_journal(
+            wallet=wallet,
+            user_id=wallet.user_id,
+            transaction_reference=adj_ref,
+            transaction_type=TX_ADMIN_DEMO_ADJUSTMENT,
+            idempotency_key=f"jrn:{adj_ref}",
+            description=tx.description,
+            lines=adj_lines,
         )
         self.db.commit()
         self.db.refresh(tx)

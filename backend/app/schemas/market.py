@@ -4,7 +4,9 @@ from datetime import datetime, time
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.integrations.market_data.base_provider import ProviderStatusSnapshot
 
 
 class AssetCategoryOut(BaseModel):
@@ -46,6 +48,9 @@ class AssetOut(BaseModel):
     market_type: Literal["LIVE", "OTC"]
     base_currency: str | None = None
     quote_currency: str | None = None
+    exchange: str | None = None
+    instrument_type: str | None = None
+    price_unit: str | None = None
     price_precision: int
     min_price_increment: Decimal
     is_tradable: bool
@@ -58,6 +63,14 @@ class AssetOut(BaseModel):
     payout_percentage: Decimal | None = None
     last_data_update_at: datetime | None = None
     primary_provider_code: str | None = None
+    provider_name: str | None = None
+    provider_status: str | None = None
+    latest_price: Decimal | None = None
+    price_change_pct: Decimal | None = None
+    open_price: Decimal | None = None
+    high_price: Decimal | None = None
+    low_price: Decimal | None = None
+    prev_close_price: Decimal | None = None
 
 
 class AssetDetailOut(AssetOut):
@@ -71,3 +84,44 @@ class AssetListResponse(BaseModel):
 
     items: list[AssetOut]
     total: int
+    page: int = 1
+    page_size: int = 100
+    total_pages: int = 1
+
+
+class MarketFeedStatusSummary(BaseModel):
+    """Overall market feed connectivity summary with LIVE/OTC isolation."""
+
+    live_available: bool
+    otc_available: bool
+    live_providers_total: int
+    live_providers_connected: int
+    otc_providers_total: int
+    otc_providers_connected: int
+    message: str
+    last_updated_at: datetime | None = None
+    providers: list[ProviderStatusSnapshot] = []
+
+
+class FavoriteCreateRequest(BaseModel):
+    """Payload to add an instrument to favorites with strict market_type verification."""
+
+    asset_id: int = Field(gt=0)
+    market_type: Literal["LIVE", "OTC"] | None = None
+
+
+class FavoriteReorderRequest(BaseModel):
+    """Payload to persist custom favorite display order."""
+
+    asset_ids: list[int] = Field(min_length=1)
+    market_type: Literal["LIVE", "OTC"] | None = None
+
+
+class FavoriteAssetItemOut(BaseModel):
+    """Ordered user watchlist entry with embedded asset metadata."""
+
+    asset_id: int
+    market_type: Literal["LIVE", "OTC"]
+    sort_order: int
+    created_at: datetime
+    asset: AssetOut

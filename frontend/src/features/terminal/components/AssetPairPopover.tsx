@@ -56,7 +56,7 @@ export function AssetPairPopover({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-start bg-black/45 p-3 pt-16 backdrop-blur-[2px] sm:pl-20">
+    <div className="fixed inset-0 z-50 flex items-start justify-start bg-black/45 p-3 pt-28 backdrop-blur-[2px] sm:pl-24">
       <div
         className="fixed inset-0"
         onClick={onClose}

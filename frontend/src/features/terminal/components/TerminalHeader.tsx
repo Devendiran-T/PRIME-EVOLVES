@@ -1,19 +1,18 @@
 import {
   Bell,
   ChevronDown,
-  LayoutDashboard,
-  Lock,
   LogOut,
   Menu,
   Plus,
   Settings,
   UserCircle,
   Wallet,
+  X,
 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AccountModeSelector } from "../../../components/accounts/AccountModeSelector";
-import { BrandLogo } from "../../../components/common/BrandLogo";
+import { BrandLogo, CamelMark } from "../../../components/common/BrandLogo";
 import { StatusBadge } from "../../../components/common/StatusBadge";
 import { ROUTES } from "../../../constants/routes";
 import { authService } from "../../../services/authService";
@@ -21,24 +20,26 @@ import { useAuthStore } from "../../../stores/useAuthStore";
 import type { Asset } from "../../../types/market";
 import { useTerminalStore } from "../stores/useTerminalStore";
 import type { MarketConnectionStatus } from "../types/terminal";
-import { MarketStatus } from "./MarketStatus";
 
 interface TerminalHeaderProps {
-  selectedAsset: Asset | null;
-  connectionStatus: MarketConnectionStatus;
+  selectedAsset?: Asset | null;
+  connectionStatus?: MarketConnectionStatus;
   onOpenPairSelector?: () => void;
+  hideAssetTabs?: boolean;
 }
 
 export function TerminalHeader({
-  selectedAsset,
-  connectionStatus,
-  onOpenPairSelector,
+  selectedAsset = null,
+  hideAssetTabs = false,
 }: TerminalHeaderProps) {
   const navigate = useNavigate();
   const { user, clearAuth } = useAuthStore();
   const setMobileAssetDrawerOpen = useTerminalStore(
     (s) => s.setMobileAssetDrawerOpen
   );
+  const openAssetTabs = useTerminalStore((s) => s.openAssetTabs);
+  const switchAssetTab = useTerminalStore((s) => s.switchAssetTab);
+  const closeAssetTab = useTerminalStore((s) => s.closeAssetTab);
   const notifications = useTerminalStore((s) => s.notifications);
   const markAllNotificationsRead = useTerminalStore(
     (s) => s.markAllNotificationsRead
@@ -57,9 +58,9 @@ export function TerminalHeader({
   };
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-[#292929] bg-[#0B0B0B]/95 px-3 backdrop-blur-md lg:px-5">
-      {/* Left: Logo + Nav */}
-      <div className="flex items-center gap-4">
+    <header className="sticky top-0 z-40 flex h-12 items-center justify-between gap-2 border-b border-[#292929] bg-[#0B0B0B]/95 px-3 backdrop-blur-md lg:px-4">
+      {/* Left: Logo + Asset Tabs + Add Pair */}
+      <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
           onClick={() => setMobileAssetDrawerOpen(true)}
@@ -69,78 +70,82 @@ export function TerminalHeader({
           <Menu className="h-4 w-4" />
         </button>
 
-        <BrandLogo to={ROUTES.LANDING} />
-
-        <nav
-          aria-label="Terminal navigation"
-          className="hidden items-center gap-1.5 md:flex"
+        <Link
+          to={ROUTES.DASHBOARD}
+          aria-label="PRIME EVOLVES Dashboard"
+          className="inline-flex shrink-0 items-center sm:hidden"
         >
-          <Link
-            to={ROUTES.DASHBOARD}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#A3A3A3] transition-colors hover:bg-[#151515] hover:text-white"
+          <CamelMark className="h-7 w-7" />
+        </Link>
+        <div className="hidden shrink-0 sm:inline-flex">
+          <BrandLogo to={ROUTES.DASHBOARD} />
+        </div>
+        {!hideAssetTabs && (
+          <div
+            role="tablist"
+            aria-label="Open asset tabs"
+            className="hidden max-w-[440px] items-center gap-1.5 overflow-x-auto py-0.5 lg:flex"
           >
-            <LayoutDashboard className="h-3.5 w-3.5" />
-            <span>Dashboard</span>
-          </Link>
-          <span className="inline-flex items-center rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1 text-xs font-semibold text-champagne">
-            Trading Terminal
-          </span>
-        </nav>
-      </div>
-
-      {/* Center: Selected Asset Pair Pill & Connection Status */}
-      <div className="hidden items-center gap-2.5 xl:flex">
-        {onOpenPairSelector && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenPairSelector}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#292929] bg-[#151515] px-3 py-1.5 text-xs transition hover:border-gold/50"
-            >
-              <span className="font-mono font-bold text-white">
-                {selectedAsset ? selectedAsset.symbol : "Select Pair"}
-              </span>
-              {selectedAsset?.payout_percentage && (
-                <span className="font-mono font-semibold text-champagne">
-                  {Number(selectedAsset.payout_percentage).toFixed(0)}%
-                </span>
-              )}
-              {selectedAsset && (
-                <StatusBadge
-                  label={selectedAsset.market_type}
-                  variant={
-                    selectedAsset.market_type === "LIVE" ? "success" : "warning"
-                  }
-                />
-              )}
-              <ChevronDown className="h-3.5 w-3.5 text-[#A3A3A3]" />
-            </button>
-            <button
-              type="button"
-              onClick={onOpenPairSelector}
-              aria-label="Add trade pair"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#292929] bg-[#151515] text-champagne transition hover:border-gold/50 hover:bg-gold/10"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
+            {openAssetTabs.map((tab) => {
+              const isActive = selectedAsset?.id === tab.assetId;
+              return (
+                <div
+                  key={`${tab.assetId}-${tab.marketType}`}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#292929] bg-[#151515] px-2.5 py-1 text-xs"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => switchAssetTab(tab.assetId)}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <span className="font-mono font-bold">{tab.symbol}</span>{" "}
+                    {tab.payoutPercentage && (
+                      <span className="font-mono text-[11px] font-semibold text-champagne">
+                        {Number(tab.payoutPercentage).toFixed(0)}%
+                      </span>
+                    )}{" "}
+                    <StatusBadge
+                      label={tab.marketType}
+                      variant={tab.marketType === "LIVE" ? "success" : "warning"}
+                    />
+                  </button>
+                  {openAssetTabs.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label={`Close ${tab.symbol} tab`}
+                      onClick={() => closeAssetTab(tab.assetId)}
+                      className="rounded p-0.5 text-zinc-400 hover:text-white"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
-        <MarketStatus status={connectionStatus} />
       </div>
 
-      {/* Right: Account selector, Disabled Deposit, Notifications, Profile */}
-      <div className="flex items-center gap-2 sm:gap-3">
+      {/* Right: Account selector, Sandbox Deposit/Withdraw, Notifications, Profile */}
+      <div className="flex shrink-0 items-center gap-2">
         <AccountModeSelector />
 
-        <button
-          type="button"
-          disabled
-          title="Deposits are disabled until real-money authorization."
-          className="hidden cursor-not-allowed items-center gap-1.5 rounded-md border border-borderSubtle bg-canvas px-3 py-1.5 text-xs font-semibold text-slate-500 sm:inline-flex"
+        <Link
+          to={ROUTES.DEPOSIT}
+          className="hidden items-center gap-1 whitespace-nowrap rounded-lg bg-[#0faf59] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#13c667] sm:inline-flex"
         >
-          <Lock className="h-3 w-3" />
+          <Plus className="h-3.5 w-3.5" />
           <span>Deposit</span>
-        </button>
+        </Link>
+
+        <Link
+          to={ROUTES.WITHDRAW}
+          className="hidden items-center whitespace-nowrap rounded-lg border border-[#292929] bg-[#151515] px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-zinc-500 sm:inline-flex"
+        >
+          <span>Withdrawal</span>
+        </Link>
 
         {/* Notifications */}
         <div className="relative">

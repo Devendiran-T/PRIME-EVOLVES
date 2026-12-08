@@ -1,4 +1,4 @@
-type BadgeVariant = "success" | "warning" | "danger" | "neutral";
+type BadgeVariant = "success" | "warning" | "danger" | "neutral" | "gold" | "info";
 
 interface StatusBadgeProps {
   label: string;
@@ -6,10 +6,12 @@ interface StatusBadgeProps {
 }
 
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
-  success: "bg-emerald-500/15 text-emerald-400 ring-emerald-500/30",
-  warning: "bg-amber-500/15 text-amber-400 ring-amber-500/30",
-  danger: "bg-rose-500/15 text-rose-400 ring-rose-500/30",
-  neutral: "bg-slate-700/40 text-slate-300 ring-slate-600/50",
+  success: "bg-[#20C997]/15 text-[#20C997] ring-[#20C997]/30",
+  warning: "bg-amber-500/15 text-amber-300 ring-amber-500/30",
+  danger: "bg-[#F05D5E]/15 text-[#F05D5E] ring-[#F05D5E]/30",
+  neutral: "bg-zinc-800/80 text-[#A0A0A0] ring-[#292929]",
+  gold: "bg-[#D6A94F]/15 text-[#F5D68B] ring-[#D6A94F]/35",
+  info: "bg-sky-500/15 text-sky-300 ring-sky-500/30",
 };
 
 export function StatusBadge({ label, variant = "neutral" }: StatusBadgeProps) {

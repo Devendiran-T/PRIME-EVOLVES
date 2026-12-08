@@ -14,8 +14,10 @@ from app.core.redis import check_redis_health, close_redis, init_redis
 from app.middleware.error_handler import register_exception_handlers
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.request_id import RequestIDMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.schemas.health import HealthResponse
 from app.services.health_service import HealthService
+from app.services.market_data.stream_coordinator import market_stream_coordinator
 from app.websockets.routes import ws_router
 from app.workers.settlement_worker import settlement_worker
 
@@ -46,9 +48,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
     if settings.app_env != "test":
         settlement_worker.start()
+        market_stream_coordinator.start()
 
     yield
 
+    await market_stream_coordinator.stop()
     await settlement_worker.stop()
     await close_redis()
     logger.info("Shutdown complete for %s", settings.app_name)
@@ -76,6 +80,7 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(RequestIDMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
 
     register_exception_handlers(app)
 

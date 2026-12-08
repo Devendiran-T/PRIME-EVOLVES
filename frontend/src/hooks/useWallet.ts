@@ -6,9 +6,24 @@ import { useAuthStore } from "../stores/useAuthStore";
 import type { AnalyticsRange } from "../types/wallet";
 
 function getWsWalletUrl(userId: number, token: string): string {
-  const base = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
-  const wsBase = base.replace(/^http/, "ws");
-  return `${wsBase}/ws/wallet/${userId}?token=${encodeURIComponent(token)}`;
+  const configuredWs = import.meta.env.VITE_WS_BASE_URL;
+  if (configuredWs) {
+    return `${configuredWs.replace(/\/$/, "")}/ws/wallet/${userId}?token=${encodeURIComponent(token)}`;
+  }
+  if (API_BASE_URL.startsWith("http")) {
+    const base = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
+    const wsBase = base.replace(/^http/, "ws");
+    return `${wsBase}/ws/wallet/${userId}?token=${encodeURIComponent(token)}`;
+  }
+  const protocol =
+    typeof window !== "undefined" && window.location.protocol === "https:"
+      ? "wss:"
+      : "ws:";
+  const host =
+    typeof window !== "undefined" && window.location.host
+      ? window.location.host
+      : "localhost:5173";
+  return `${protocol}//${host}/ws/wallet/${userId}?token=${encodeURIComponent(token)}`;
 }
 
 export function useWallet(accountId?: number) {

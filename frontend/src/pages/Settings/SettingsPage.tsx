@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Card } from "../../components/common/Card";
 import { ErrorBanner } from "../../components/common/ErrorBanner";
 import { LoadingSpinner } from "../../components/common/LoadingSpinner";
-import { extractApiErrorMessage } from "../../services/apiClient";
+import { apiClient, extractApiErrorMessage } from "../../services/apiClient";
 import { userService } from "../../services/userService";
 import type { UserSettings } from "../../types/auth";
 
@@ -10,6 +10,7 @@ export function SettingsPage() {
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -158,6 +159,67 @@ export function SettingsPage() {
           </button>
         </form>
       )}
+
+      <Card title="Data Privacy & Personal Data Protection">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-400">
+            Download an authorized JSON export of your personal account summary or log a formal
+            privacy request.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={privacyBusy}
+              onClick={async () => {
+                setPrivacyBusy(true);
+                setError(null);
+                try {
+                  const { data } = await apiClient.get("/users/me/privacy-export");
+                  const blob = new Blob([JSON.stringify(data, null, 2)], {
+                    type: "application/json",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "prime-evolves-personal-data-export.json";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setMessage("Personal data export downloaded.");
+                } catch (err) {
+                  setError(extractApiErrorMessage(err));
+                } finally {
+                  setPrivacyBusy(false);
+                }
+              }}
+              className="rounded-lg border border-borderSubtle bg-canvas px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-amber-500/40 disabled:opacity-60"
+            >
+              Export Personal Data (JSON)
+            </button>
+            <button
+              type="button"
+              disabled={privacyBusy}
+              onClick={async () => {
+                setPrivacyBusy(true);
+                setError(null);
+                try {
+                  const { data } = await apiClient.post<{ request_reference: string }>(
+                    "/users/me/privacy-request",
+                    { request_type: "DATA_EXPORT", notes: "Requested via Settings" }
+                  );
+                  setMessage(`Privacy request recorded: ${data.request_reference}`);
+                } catch (err) {
+                  setError(extractApiErrorMessage(err));
+                } finally {
+                  setPrivacyBusy(false);
+                }
+              }}
+              className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-60"
+            >
+              Submit Privacy Request
+            </button>
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }

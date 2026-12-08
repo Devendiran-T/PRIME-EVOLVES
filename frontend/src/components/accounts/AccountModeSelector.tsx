@@ -30,7 +30,7 @@ export function AccountModeSelector() {
           type="button"
           onClick={handleSelectDemo}
           disabled={switching}
-          className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+          className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors sm:px-2.5 sm:text-xs ${
             activeAccount?.account_type !== "REAL"
               ? "bg-amber-500/20 text-amber-300"
               : "text-slate-400 hover:text-slate-200"
@@ -52,7 +52,7 @@ export function AccountModeSelector() {
           type="button"
           disabled
           title="Real-money accounts are disabled until regulatory authorization."
-          className="inline-flex cursor-not-allowed items-center gap-1 rounded-md px-2.5 py-1 font-medium text-slate-500"
+          className="hidden cursor-not-allowed items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 font-medium text-slate-500 md:inline-flex"
         >
           <Lock className="h-3 w-3" />
           <span>REAL (Locked)</span>

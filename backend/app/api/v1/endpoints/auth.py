@@ -13,6 +13,8 @@ from app.repositories.user_repository import UserRepository
 from app.schemas.auth import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
+    GoogleOAuthStartResponse,
+    GoogleOAuthStatusResponse,
     LoginRequest,
     MessageResponse,
     RegisterRequest,
@@ -164,8 +166,34 @@ def resend_verification(
     request: Request,
     service: AuthService = Depends(get_auth_service),
 ) -> MessageResponse:
-    """Re-issue email verification token without disclosing account existence."""
+    """Re-issue email verification OTP & token without disclosing account existence."""
     return service.resend_verification(payload, ip_address=_client_ip(request))
+
+
+@router.post("/resend-otp", response_model=MessageResponse)
+def resend_otp(
+    payload: ResendVerificationRequest,
+    request: Request,
+    service: AuthService = Depends(get_auth_service),
+) -> MessageResponse:
+    """Alias for resending 6-digit email verification OTP."""
+    return service.resend_verification(payload, ip_address=_client_ip(request))
+
+
+@router.get("/google/status", response_model=GoogleOAuthStatusResponse)
+def google_oauth_status(
+    service: AuthService = Depends(get_auth_service),
+) -> GoogleOAuthStatusResponse:
+    """Report whether Google OAuth credentials are configured."""
+    return service.get_google_oauth_status()
+
+
+@router.get("/google/login", response_model=GoogleOAuthStartResponse)
+def google_oauth_login(
+    service: AuthService = Depends(get_auth_service),
+) -> GoogleOAuthStartResponse:
+    """Start Google OAuth flow only when credentials are configured."""
+    return service.start_google_oauth()
 
 
 @router.post("/change-password", response_model=MessageResponse)

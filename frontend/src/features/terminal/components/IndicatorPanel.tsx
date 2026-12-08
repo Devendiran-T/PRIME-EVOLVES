@@ -1,4 +1,4 @@
-import { Plus, RotateCcw, Search, Settings2, Star, Trash2, X } from "lucide-react";
+import { Eye, EyeOff, Plus, RotateCcw, Search, Settings2, Star, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useChartAnalysisStore } from "../stores/useChartAnalysisStore";
 import { useTerminalStore } from "../stores/useTerminalStore";
@@ -17,17 +17,54 @@ interface IndicatorPanelProps {
 
 const VOLUME_INDICATOR_IDS = new Set(["vwap", "volume", "obv", "mfi"]);
 
-function defaultSettingsFor(id: string): IndicatorSettings {
+const MULTI_INSTANCE_IDS = new Set(["sma", "ema", "wma"]);
+
+function defaultSettingsFor(id: string, instanceIndex = 0): IndicatorSettings {
+  const maColors = ["#c8ff29", "#38bdf8", "#f59e0b", "#a78bfa"];
+  const basePeriod =
+    id === "ema"
+      ? instanceIndex === 0
+        ? 20
+        : instanceIndex === 1
+        ? 50
+        : 200
+      : id === "bollinger" || id === "cci"
+      ? 20
+      : 14;
   return {
-    period: id === "ema" || id === "bollinger" || id === "cci" ? 20 : 14,
-    fastPeriod: id === "awesome" ? 5 : 12,
-    slowPeriod: id === "awesome" ? 34 : 26,
-    signalPeriod: 9,
-    stdDev: 2,
-    overbought: 70,
-    oversold: 30,
+    ...(id === "stochastic"
+      ? { kPeriod: 14, dPeriod: 3, smooth: 3, overbought: 80, oversold: 20 }
+      : id === "rsi"
+      ? { period: 14, overbought: 70, oversold: 30 }
+      : id === "macd"
+      ? { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9 }
+      : id === "psar"
+      ? { step: 0.02, maxStep: 0.2 }
+      : id === "ichimoku"
+      ? {
+          tenkanPeriod: 9,
+          kijunPeriod: 26,
+          senkouBPeriod: 52,
+          displacement: 26,
+          showTenkan: true,
+          showKijun: true,
+          showSenkouA: true,
+          showSenkouB: true,
+          showChikou: true,
+          bullishColor: "#20C997",
+          bearishColor: "#F05D5E",
+        }
+      : id === "vwap"
+      ? { sessionReset: true }
+      : {
+          period: basePeriod,
+          fastPeriod: id === "awesome" ? 5 : 12,
+          slowPeriod: id === "awesome" ? 34 : 26,
+          signalPeriod: 9,
+          stdDev: id === "bollinger" ? 2 : undefined,
+        }),
     source: "close",
-    color: "#c8ff29",
+    color: maColors[instanceIndex % maColors.length],
     lineWidth: 2,
     lineStyle: "solid",
   };
@@ -50,6 +87,7 @@ export function IndicatorPanel({
     favoriteIndicators,
     recentIndicators,
     addOrEnableIndicator,
+    toggleIndicatorVisibility,
     removeActiveIndicator,
     resetIndicators,
     toggleFavoriteIndicator,
@@ -81,16 +119,17 @@ export function IndicatorPanel({
   if (!indicatorPanelOpen) return null;
 
   const handleAdd = (id: string) => {
-    const defaults = defaultSettingsFor(id);
+    const existingCount = activeIndicators.filter((i) => i.id === id).length;
+    const defaults = defaultSettingsFor(id, existingCount);
     addOrEnableIndicator(id, defaults);
     addLegacyId(id);
     onAddPersist?.(id, defaults);
   };
 
-  const handleRemove = (id: string) => {
-    removeActiveIndicator(id);
-    removeLegacyId(id);
-    onRemovePersist?.(id);
+  const handleRemove = (targetKey: string, indicatorType: string) => {
+    removeActiveIndicator(targetKey);
+    removeLegacyId(indicatorType);
+    onRemovePersist?.(targetKey);
   };
 
   return (
@@ -197,22 +236,46 @@ export function IndicatorPanel({
                 </span>
                 {activeIndicators.map((item) => {
                   const def = PLANNED_INDICATORS.find((i) => i.id === item.id);
+                  const key = item.instanceId ?? item.id;
+                  const periodBadge = item.settings.period
+                    ? `(${item.settings.period})`
+                    : "";
                   return (
                     <span
-                      key={item.id}
-                      className="inline-flex items-center gap-1 rounded bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent"
+                      key={key}
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium ${
+                        item.visibility
+                          ? "bg-accent/15 text-accent"
+                          : "bg-elevated text-slate-400"
+                      }`}
                     >
                       {def?.shortName ?? item.id}
+                      {periodBadge}
                       <button
                         type="button"
-                        onClick={() => setEditingIndicatorId(item.id)}
+                        onClick={() => toggleIndicatorVisibility(key)}
+                        aria-label={
+                          item.visibility
+                            ? `Hide ${def?.name ?? item.id}`
+                            : `Show ${def?.name ?? item.id}`
+                        }
+                      >
+                        {item.visibility ? (
+                          <Eye className="h-3 w-3" />
+                        ) : (
+                          <EyeOff className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingIndicatorId(key)}
                         aria-label={`Configure ${def?.name ?? item.id}`}
                       >
                         <Settings2 className="h-3 w-3" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleRemove(item.id)}
+                        onClick={() => handleRemove(key, item.id)}
                         aria-label={`Remove ${def?.name ?? item.id}`}
                       >
                         <Trash2 className="h-3 w-3" />
@@ -228,7 +291,7 @@ export function IndicatorPanel({
                 className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white"
               >
                 <RotateCcw className="h-3 w-3" />
-                <span>Reset</span>
+                <span>Remove All</span>
               </button>
             </div>
           )}
@@ -279,15 +342,30 @@ export function IndicatorPanel({
                 <button
                   type="button"
                   disabled={volBlocked}
-                  onClick={() => (added ? handleRemove(ind.id) : handleAdd(ind.id))}
+                  onClick={() => {
+                    if (added && !MULTI_INSTANCE_IDS.has(ind.id)) {
+                      const match = activeIndicators.find((a) => a.id === ind.id);
+                      handleRemove(match?.instanceId ?? ind.id, ind.id);
+                    } else {
+                      handleAdd(ind.id);
+                    }
+                  }}
                   className={`inline-flex shrink-0 items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
-                    added
+                    added && !MULTI_INSTANCE_IDS.has(ind.id)
                       ? "border border-borderSubtle text-slate-300 hover:bg-elevated"
                       : "bg-accent text-slate-950 hover:bg-accentHover"
                   }`}
                 >
                   <Plus className="h-3 w-3" />
-                  <span>{added ? "Added" : "Add"}</span>
+                  <span>
+                    {MULTI_INSTANCE_IDS.has(ind.id)
+                      ? added
+                        ? "Add Another"
+                        : "Add"
+                      : added
+                      ? "Added"
+                      : "Add"}
+                  </span>
                 </button>
               </div>
             );

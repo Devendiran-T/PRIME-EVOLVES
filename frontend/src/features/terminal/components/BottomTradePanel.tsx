@@ -1,11 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { providerService } from "../../../services/providerService";
 import { tradeService, type TradeRecord } from "../../../services/tradeService";
 import { useAuthStore } from "../../../stores/useAuthStore";
 import type { Asset } from "../../../types/market";
+import { useAssetQuote } from "../hooks/useTerminalData";
 import { useTerminalStore } from "../stores/useTerminalStore";
 import type { BottomPanelTab } from "../types/terminal";
+import { formatMoney } from "../utils/payout";
 import { OpenTradesTable } from "./OpenTradesTable";
 import { TradeDetailModal } from "./TradeDetailModal";
 import { TradeHistoryTable } from "./TradeHistoryTable";
@@ -19,7 +22,7 @@ const TABS: { id: BottomPanelTab; label: string }[] = [
   { id: "open_trades", label: "Open Trades" },
   { id: "trade_history", label: "Trade History" },
   { id: "results", label: "Results" },
-  { id: "account_activity", label: "Account Activity" },
+  { id: "account_activity", label: "Account & Ledger" },
   { id: "market_info", label: "Market Info & Calendar" },
 ];
 
@@ -31,8 +34,14 @@ export function BottomTradePanel({
   const { bottomTab, bottomExpanded, setBottomTab, setBottomExpanded } =
     useTerminalStore();
   const [historyFilter, setHistoryFilter] = useState<string>("ALL");
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [historySearch, setHistorySearch] = useState<string>("");
   const [selectedTrade, setSelectedTrade] = useState<TradeRecord | null>(null);
+
+  const quoteQuery = useAssetQuote(
+    selectedAsset?.id ?? null,
+    selectedAsset?.market_type
+  );
 
   const openTradesQuery = useQuery({
     queryKey: ["open-trades"],
@@ -48,14 +57,52 @@ export function BottomTradePanel({
     retry: false,
   });
 
+  const demoAccountQuery = useQuery({
+    queryKey: ["demo-account-detail"],
+    queryFn: () => tradeService.getDemoAccount(),
+    enabled: bottomExpanded && bottomTab === "account_activity",
+    retry: false,
+  });
+
+  const demoLedgerQuery = useQuery({
+    queryKey: ["demo-ledger"],
+    queryFn: () => tradeService.getDemoLedger(25, 0),
+    enabled: bottomExpanded && bottomTab === "account_activity",
+    retry: false,
+  });
+
+  const authSafeguardsQuery = useQuery({
+    queryKey: ["execution-authorization"],
+    queryFn: () => providerService.getAuthorizationSafeguards(),
+    enabled: bottomExpanded && bottomTab === "market_info",
+    retry: false,
+  });
+
+  const providerListQuery = useQuery({
+    queryKey: ["providers-list"],
+    queryFn: () => providerService.listProviders(),
+    enabled: bottomExpanded && bottomTab === "market_info",
+    retry: false,
+  });
+
   const openTrades = openTradesQuery.data?.items ?? [];
   const historyTrades = historyQuery.data?.items ?? [];
+
+  const livePricesByAssetKey = useMemo(() => {
+    const map: Record<string, string | null> = {};
+    if (selectedAsset && quoteQuery.data?.price) {
+      map[`${selectedAsset.id}:${selectedAsset.market_type}`] =
+        quoteQuery.data.price;
+    }
+    return map;
+  }, [selectedAsset, quoteQuery.data]);
 
   const wins = historyTrades.filter((t) => t.result === "WIN").length;
   const losses = historyTrades.filter((t) => t.result === "LOSS").length;
   const draws = historyTrades.filter((t) => t.result === "DRAW").length;
   const totalTrades = historyTrades.length;
-  const winRate = totalTrades > 0 ? ((wins / totalTrades) * 100).toFixed(1) : "0.0";
+  const winRate =
+    totalTrades > 0 ? ((wins / totalTrades) * 100).toFixed(1) : "0.0";
   const avgAmount =
     totalTrades > 0
       ? (
@@ -75,9 +122,15 @@ export function BottomTradePanel({
     return historyTrades.filter((t) => {
       if (historyFilter === "WIN" && t.result !== "WIN") return false;
       if (historyFilter === "LOSS" && t.result !== "LOSS") return false;
-      if (historyFilter === "DRAW" && t.result !== "DRAW") return false;
+      if (historyFilter === "REFUNDED" && t.result !== "DRAW") return false;
       if (historyFilter === "LIVE" && t.market_type !== "LIVE") return false;
       if (historyFilter === "OTC" && t.market_type !== "OTC") return false;
+      if (
+        categoryFilter !== "ALL" &&
+        (t.asset_category ?? "").toUpperCase() !== categoryFilter
+      ) {
+        return false;
+      }
       if (historySearch.trim()) {
         const q = historySearch.trim().toLowerCase();
         const matchSymbol = (t.asset_symbol ?? "").toLowerCase().includes(q);
@@ -86,7 +139,10 @@ export function BottomTradePanel({
       }
       return true;
     });
-  }, [historyTrades, historyFilter, historySearch]);
+  }, [historyTrades, historyFilter, categoryFilter, historySearch]);
+
+  const demoAcc = demoAccountQuery.data;
+  const ledgerItems = demoLedgerQuery.data?.items ?? [];
 
   return (
     <section
@@ -125,6 +181,10 @@ export function BottomTradePanel({
               onRefresh();
               openTradesQuery.refetch();
               historyQuery.refetch();
+              if (bottomTab === "account_activity") {
+                demoAccountQuery.refetch();
+                demoLedgerQuery.refetch();
+              }
             }}
             aria-label="Refresh terminal data"
             className="rounded p-1 text-slate-400 hover:bg-elevated hover:text-white"
@@ -149,13 +209,20 @@ export function BottomTradePanel({
       </div>
 
       {bottomExpanded && (
-        <div className="max-h-52 overflow-y-auto px-4 py-3">
-          {bottomTab === "open_trades" && <OpenTradesTable trades={openTrades} />}
+        <div className="max-h-60 overflow-y-auto px-4 py-3">
+          {bottomTab === "open_trades" && (
+            <OpenTradesTable
+              trades={openTrades}
+              livePricesByAssetKey={livePricesByAssetKey}
+              onSelectTrade={setSelectedTrade}
+            />
+          )}
+
           {bottomTab === "trade_history" && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-1">
-                  {["ALL", "WIN", "LOSS", "DRAW", "LIVE", "OTC"].map((f) => (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {["ALL", "WIN", "LOSS", "REFUNDED", "LIVE", "OTC"].map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -169,7 +236,21 @@ export function BottomTradePanel({
                       {f}
                     </button>
                   ))}
+                  <select
+                    aria-label="Filter history by asset category"
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="rounded-lg border border-[#292929] bg-[#151515] px-2 py-0.5 text-[11px] text-zinc-200 focus:border-gold focus:outline-none"
+                  >
+                    <option value="ALL">All Categories</option>
+                    <option value="FOREX">Forex</option>
+                    <option value="CRYPTO">Crypto</option>
+                    <option value="COMMODITIES">Commodities</option>
+                    <option value="STOCKS">Stocks</option>
+                    <option value="INDICES">Indices</option>
+                  </select>
                 </div>
+
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-2.5 top-1.5 h-3.5 w-3.5 text-zinc-500" />
                   <input
@@ -187,15 +268,16 @@ export function BottomTradePanel({
               />
             </div>
           )}
+
           {bottomTab === "results" && (
             <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4 lg:grid-cols-7">
               {[
                 ["Total Trades", String(totalTrades)],
                 ["Winning Trades", String(wins)],
                 ["Losing Trades", String(losses)],
-                ["Draw Trades", String(draws)],
+                ["Refunded (Draw)", String(draws)],
                 ["Win Rate", `${winRate}%`],
-                ["Avg Amount", avgAmount],
+                ["Avg Stake", avgAmount],
                 ["Net Demo P&L", `${netPnl >= 0 ? "+" : ""}${netPnl.toFixed(2)}`],
               ].map(([label, val]) => (
                 <div
@@ -210,10 +292,40 @@ export function BottomTradePanel({
               ))}
             </div>
           )}
+
           {bottomTab === "account_activity" && (
-            <div className="text-xs text-slate-400">
-              {activeAccount ? (
-                <p>
+            <div className="space-y-3 text-xs">
+              {demoAcc ? (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                  {[
+                    [
+                      "Available Virtual Balance",
+                      `${formatMoney(demoAcc.available_balance)} ${demoAcc.currency}`,
+                    ],
+                    [
+                      "Reserved in Open Trades",
+                      `${formatMoney(demoAcc.reserved_balance)} ${demoAcc.currency}`,
+                    ],
+                    [
+                      "Total Demo Value",
+                      `${formatMoney(demoAcc.total_balance)} ${demoAcc.currency}`,
+                    ],
+                    ["Open Trades", String(demoAcc.open_trade_count)],
+                    ["Completed Trades", String(demoAcc.completed_trade_count)],
+                  ].map(([lbl, val]) => (
+                    <div
+                      key={lbl}
+                      className="rounded-lg border border-[#242424] bg-[#151515] p-2.5"
+                    >
+                      <p className="text-[10px] text-zinc-400">{lbl}</p>
+                      <p className="mt-0.5 font-mono font-semibold text-white">
+                        {val}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : activeAccount ? (
+                <p className="text-slate-400">
                   Active account{" "}
                   <span className="font-mono text-white">
                     {activeAccount.account_number}
@@ -226,15 +338,63 @@ export function BottomTradePanel({
                   .
                 </p>
               ) : (
-                <p>No active account activity recorded yet.</p>
+                <p className="text-slate-400">
+                  No active demo account activity recorded yet.
+                </p>
+              )}
+
+              {ledgerItems.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-[#242424]">
+                  <table className="w-full text-left text-[11px]">
+                    <thead>
+                      <tr className="border-b border-[#242424] bg-[#121212] text-zinc-500">
+                        <th className="px-2.5 py-1.5 font-medium">Type</th>
+                        <th className="px-2.5 py-1.5 font-medium">Amount</th>
+                        <th className="px-2.5 py-1.5 font-medium">Balance</th>
+                        <th className="px-2.5 py-1.5 font-medium">Reference</th>
+                        <th className="px-2.5 py-1.5 font-medium">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1E1E1E]">
+                      {ledgerItems.map((entry) => (
+                        <tr key={entry.id}>
+                          <td className="px-2.5 py-1.5 font-mono text-champagne">
+                            {entry.display_type}
+                          </td>
+                          <td
+                            className={`px-2.5 py-1.5 font-mono font-semibold ${
+                              Number(entry.amount) >= 0
+                                ? "text-[#20C997]"
+                                : "text-[#F05D5E]"
+                            }`}
+                          >
+                            {Number(entry.amount) >= 0 ? "+" : ""}
+                            {Number(entry.amount).toFixed(2)}
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono text-zinc-300">
+                            {Number(entry.balance_before).toFixed(2)} →{" "}
+                            {Number(entry.balance_after).toFixed(2)}
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono text-zinc-500">
+                            {entry.reference_id}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-zinc-400">
+                            {new Date(entry.created_at).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           )}
+
           {bottomTab === "market_info" && (
-            <div className="grid gap-3 text-xs sm:grid-cols-2">
+            <div className="grid gap-3 text-xs sm:grid-cols-3">
               <div className="rounded-md border border-borderSubtle bg-canvas p-3">
                 <p className="font-semibold text-white">
-                  Economic Calendar & Market News
+                  Economic Calendar &amp; Market News
                 </p>
                 <p className="mt-1 text-slate-400">
                   External economic calendar and market news integration is not
@@ -255,6 +415,23 @@ export function BottomTradePanel({
                 ) : (
                   <p className="mt-1 text-slate-400">No instrument selected.</p>
                 )}
+              </div>
+              <div className="rounded-md border border-borderSubtle bg-canvas p-3">
+                <p className="font-semibold text-white">
+                  Provider &amp; Execution Safeguards
+                </p>
+                <p className="mt-1 text-slate-400">
+                  Market Data Providers:{" "}
+                  <span className="font-mono text-white">
+                    {providerListQuery.data?.length ?? 0}
+                  </span>{" "}
+                  · Live Execution:{" "}
+                  <span className="font-mono text-rose-300">
+                    {authSafeguardsQuery.data?.live_execution_enabled
+                      ? "ENABLED"
+                      : "DISABLED (DEMO / PAPER ONLY)"}
+                  </span>
+                </p>
               </div>
             </div>
           )}

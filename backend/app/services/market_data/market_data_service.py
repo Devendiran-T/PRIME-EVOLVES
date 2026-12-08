@@ -180,6 +180,11 @@ class MarketDataService:
             raise ValidationException("limit must be between 1 and 500.")
 
         asset, mapping = self._get_asset_and_mapping(asset_id, market_type)
+        supported_tfs = set(asset.supported_timeframes or [])
+        if timeframe in {"5s", "15s", "30s"} and timeframe not in supported_tfs:
+            raise ValidationException(
+                f"Timeframe '{timeframe}' requires a sub-minute feed not supported by this instrument's source."
+            )
         mtype: str = "OTC" if asset.market_type == "OTC" else "LIVE"
 
         if mapping is None or mapping.provider is None:
@@ -250,9 +255,12 @@ class MarketDataService:
                 MarketCandle.market_type == mtype,
                 MarketCandle.timeframe == timeframe,
             )
-            .order_by(MarketCandle.candle_timestamp.asc())
-            .limit(limit)
         )
+        if from_ts is not None:
+            stmt = stmt.where(MarketCandle.candle_timestamp >= ensure_utc(from_ts))
+        if to_ts is not None:
+            stmt = stmt.where(MarketCandle.candle_timestamp <= ensure_utc(to_ts))
+        stmt = stmt.order_by(MarketCandle.candle_timestamp.asc()).limit(limit)
         stored = list(self.db.scalars(stmt).all())
         return CandleListResponse(
             asset_id=asset.id,
@@ -340,6 +348,24 @@ class MarketDataService:
             )
         )
         asset.last_data_update_at = quote.timestamp
+        self.db.flush()
+
+        # Bounded retention: retain latest 50 ticks per (asset_id, market_type)
+        stale_ids = list(
+            self.db.scalars(
+                select(MarketQuote.id)
+                .where(
+                    MarketQuote.asset_id == asset.id,
+                    MarketQuote.market_type == quote.market_type,
+                )
+                .order_by(desc(MarketQuote.id))
+                .offset(50)
+            ).all()
+        )
+        if stale_ids:
+            from sqlalchemy import delete
+
+            self.db.execute(delete(MarketQuote).where(MarketQuote.id.in_(stale_ids)))
         self.db.commit()
 
     def _persist_candles(

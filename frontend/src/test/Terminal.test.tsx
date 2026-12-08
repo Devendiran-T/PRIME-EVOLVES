@@ -154,6 +154,7 @@ describe("Trading Terminal UI/UX", () => {
       selectedAssetId: 1,
       tradeAmount: "10",
       expirySeconds: 60,
+      confirmBeforeTrade: false,
       tradeState: "idle",
       tradeFeedback: null,
       indicatorPanelOpen: false,
@@ -196,7 +197,7 @@ describe("Trading Terminal UI/UX", () => {
       </QueryClientProvider>
     );
 
-    expect(await screen.findByText(/10,000\.00 USD/i)).toBeInTheDocument();
+    expect((await screen.findAllByText(/10,000\.00 USD/i)).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /REAL \(Locked\)/i })).toBeDisabled();
     expect(screen.getByLabelText(/Asset selection panel/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Trading control panel/i)).toBeInTheDocument();

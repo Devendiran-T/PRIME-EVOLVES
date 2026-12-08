@@ -1,11 +1,16 @@
 import {
   ArrowUpRight,
   Circle,
+  Clock,
   Columns,
   Crosshair,
+  Hash,
   Minus,
   MousePointer,
+  MoveDiagonal2,
+  Pen,
   PenLine,
+  Percent,
   Ruler,
   SeparatorVertical,
   Square,
@@ -22,14 +27,20 @@ const TOOL_ICONS: Record<string, typeof MousePointer> = {
   horizontal_line: Minus,
   vertical_line: SeparatorVertical,
   ray: ArrowUpRight,
+  extended_line: MoveDiagonal2,
   parallel_channel: Columns,
+  price_channel: Columns,
   fib_retracement: PenLine,
   fib_extension: PenLine,
   rectangle: Square,
   circle: Circle,
+  freehand: Pen,
   arrow: ArrowUpRight,
   text: Type,
   price_range: Ruler,
+  time_range: Clock,
+  price_pct_diff: Percent,
+  candle_count: Hash,
 };
 
 export function DrawingToolbar() {
@@ -41,7 +52,7 @@ export function DrawingToolbar() {
   return (
     <aside
       aria-label="Drawing toolbar"
-      className="hidden w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-borderSubtle bg-surface py-2 sm:flex"
+      className="flex max-h-full w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-borderSubtle bg-surface py-2"
     >
       {DRAWING_TOOLS.map((tool) => {
         const Icon = TOOL_ICONS[tool.id] ?? PenLine;
@@ -54,7 +65,7 @@ export function DrawingToolbar() {
             aria-label={tool.label}
             aria-pressed={active}
             onClick={() => setActiveDrawingTool(tool.id)}
-            className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors sm:h-8 sm:w-8 ${
               active
                 ? "bg-accent text-slate-950"
                 : "text-slate-400 hover:bg-elevated hover:text-white"

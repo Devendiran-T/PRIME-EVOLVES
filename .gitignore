@@ -40,3 +40,7 @@ test-results/
 Thumbs.db
 
 *.tsbuildinfo
+
+# Private uploaded files (profile photos & KYC documents)
+private_storage/
+backend/private_storage/

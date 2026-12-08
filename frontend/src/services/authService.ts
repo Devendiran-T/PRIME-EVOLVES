@@ -1,6 +1,8 @@
 import { apiClient } from "./apiClient";
 import type {
+  AuthMessageResponse,
   AuthUser,
+  GoogleOAuthStatus,
   RegisterResponse,
   SessionInfo,
   TokenResponse,
@@ -12,6 +14,7 @@ export interface RegisterPayload {
   password: string;
   confirm_password: string;
   country: string;
+  country_code?: string;
   phone?: string;
   terms_accepted: boolean;
 }
@@ -78,19 +81,27 @@ export const authService = {
     return data;
   },
 
-  async verifyEmail(token: string): Promise<{ message: string }> {
-    const { data } = await apiClient.post<{ message: string }>(
+  async verifyEmail(
+    payload: string | { token?: string; email?: string; otp?: string }
+  ): Promise<AuthMessageResponse> {
+    const body = typeof payload === "string" ? { token: payload } : payload;
+    const { data } = await apiClient.post<AuthMessageResponse>(
       "/auth/verify-email",
-      { token }
+      body
     );
     return data;
   },
 
-  async resendVerification(email: string): Promise<{ message: string; dev_token?: string | null }> {
-    const { data } = await apiClient.post<{ message: string; dev_token?: string | null }>(
-      "/auth/resend-verification",
+  async resendVerification(email: string): Promise<AuthMessageResponse> {
+    const { data } = await apiClient.post<AuthMessageResponse>(
+      "/auth/resend-otp",
       { email }
     );
+    return data;
+  },
+
+  async getGoogleOAuthStatus(): Promise<GoogleOAuthStatus> {
+    const { data } = await apiClient.get<GoogleOAuthStatus>("/auth/google/status");
     return data;
   },
 

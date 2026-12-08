@@ -6,12 +6,34 @@ from decimal import Decimal
 from app.integrations.market_data.base_provider import StandardizedCandle, ensure_utc
 
 TIMEFRAME_SECONDS: dict[str, int] = {
+    "5s": 5,
+    "15s": 15,
+    "30s": 30,
     "1m": 60,
     "2m": 120,
     "5m": 300,
     "15m": 900,
+    "30m": 1800,
     "1h": 3600,
+    "4h": 14400,
+    "1d": 86400,
+    "1w": 604800,
 }
+
+TIMEFRAME_CATALOG: list[dict[str, object]] = [
+    {"id": "5s", "label": "5s", "seconds": 5, "requires_subminute_feed": True},
+    {"id": "15s", "label": "15s", "seconds": 15, "requires_subminute_feed": True},
+    {"id": "30s", "label": "30s", "seconds": 30, "requires_subminute_feed": True},
+    {"id": "1m", "label": "1m", "seconds": 60, "requires_subminute_feed": False},
+    {"id": "2m", "label": "2m", "seconds": 120, "requires_subminute_feed": False},
+    {"id": "5m", "label": "5m", "seconds": 300, "requires_subminute_feed": False},
+    {"id": "15m", "label": "15m", "seconds": 900, "requires_subminute_feed": False},
+    {"id": "30m", "label": "30m", "seconds": 1800, "requires_subminute_feed": False},
+    {"id": "1h", "label": "1h", "seconds": 3600, "requires_subminute_feed": False},
+    {"id": "4h", "label": "4h", "seconds": 14400, "requires_subminute_feed": False},
+    {"id": "1d", "label": "1d", "seconds": 86400, "requires_subminute_feed": False},
+    {"id": "1w", "label": "1w", "seconds": 604800, "requires_subminute_feed": False},
+]
 
 
 def validate_candle(candle: StandardizedCandle) -> bool:

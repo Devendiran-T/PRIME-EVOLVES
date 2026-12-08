@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { RouterProvider } from "react-router-dom";
+import { ToastNotificationViewport } from "../components/common/ToastNotification";
 import { accountService } from "../services/accountService";
 import { authService } from "../services/authService";
 import { useAuthStore } from "../stores/useAuthStore";
@@ -45,6 +46,7 @@ export function App() {
     <AppProviders>
       <AuthBootstrap />
       <RouterProvider router={router} />
+      <ToastNotificationViewport />
     </AppProviders>
   );
 }

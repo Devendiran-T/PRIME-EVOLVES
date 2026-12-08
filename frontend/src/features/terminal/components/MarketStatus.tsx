@@ -24,6 +24,11 @@ const STATUS_META: Record<
     classes: "bg-amber-500/15 text-amber-300 border-amber-500/30",
     icon: AlertCircle,
   },
+  stale: {
+    label: "Stale Feed",
+    classes: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+    icon: AlertCircle,
+  },
   disconnected: {
     label: "Disconnected",
     classes: "bg-rose-500/15 text-rose-400 border-rose-500/30",

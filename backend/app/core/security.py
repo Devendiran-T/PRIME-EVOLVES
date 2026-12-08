@@ -31,7 +31,7 @@ except ImportError:  # pragma: no cover
 
 from app.core.config import get_settings
 
-PASSWORD_MIN_LENGTH = 10
+PASSWORD_MIN_LENGTH = 8
 PASSWORD_UPPER_RE = re.compile(r"[A-Z]")
 PASSWORD_LOWER_RE = re.compile(r"[a-z]")
 PASSWORD_DIGIT_RE = re.compile(r"\d")
@@ -45,9 +45,10 @@ def normalize_email(email: str) -> str:
 
 def validate_password_policy(password: str) -> list[str]:
     """Return list of password policy violation messages (empty if valid)."""
+    min_len = max(PASSWORD_MIN_LENGTH, get_settings().password_min_length)
     errors: list[str] = []
-    if len(password) < PASSWORD_MIN_LENGTH:
-        errors.append(f"Password must be at least {PASSWORD_MIN_LENGTH} characters long.")
+    if len(password) < min_len:
+        errors.append(f"Password must be at least {min_len} characters long.")
     if not PASSWORD_UPPER_RE.search(password):
         errors.append("Password must contain at least one uppercase letter.")
     if not PASSWORD_LOWER_RE.search(password):
@@ -75,9 +76,19 @@ def generate_secure_token(nbytes: int = 48) -> str:
     return secrets.token_urlsafe(nbytes)
 
 
+def generate_otp_code(length: int = 6) -> str:
+    """Generate a cryptographically random numeric OTP code."""
+    return "".join(str(secrets.randbelow(10)) for _ in range(length))
+
+
 def hash_token(raw_token: str) -> str:
     """Hash an opaque token using SHA-256 for safe database storage."""
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def hash_otp(user_id: int, otp_code: str) -> str:
+    """Hash a numeric OTP scoped to a user ID for safe database storage."""
+    return hashlib.sha256(f"{user_id}:{otp_code}".encode("utf-8")).hexdigest()
 
 
 def create_access_token(

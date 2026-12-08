@@ -65,6 +65,13 @@ class MarketProvider(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
     last_error: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    provider_type: Mapped[str] = mapped_column(String(32), nullable=False, default="API")
+    configuration_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    environment: Mapped[str] = mapped_column(String(16), nullable=False, default="SANDBOX")
+    api_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ws_endpoint: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    auth_type: Mapped[str] = mapped_column(String(32), nullable=False, default="API_KEY")
+    execution_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     provider_assets: Mapped[list["ProviderAsset"]] = relationship(back_populates="provider")
 
@@ -88,6 +95,9 @@ class Asset(Base, TimestampMixin):
     market_type: Mapped[str] = mapped_column(String(16), nullable=False)
     base_currency: Mapped[str | None] = mapped_column(String(16), nullable=True)
     quote_currency: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    exchange: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    instrument_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    price_unit: Mapped[str | None] = mapped_column(String(32), nullable=True)
     price_precision: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     min_price_increment: Mapped[Decimal] = mapped_column(
         Numeric(18, 10), nullable=False, default=Decimal("0.0000100000")
@@ -137,6 +147,8 @@ class ProviderAsset(Base, TimestampMixin):
         PKType, ForeignKey("assets.id", ondelete="RESTRICT"), nullable=False
     )
     provider_symbol: Mapped[str] = mapped_column(String(120), nullable=False)
+    exchange: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    price_precision: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE")
     last_quote_at: Mapped[datetime | None] = mapped_column(
@@ -170,11 +182,12 @@ class MarketSession(Base, TimestampMixin):
 
 
 class UserFavoriteAsset(Base, TimestampMixin):
-    """Per-user favorited instruments."""
+    """Per-user favorited instruments with market type isolation and display ordering."""
 
     __tablename__ = "user_favorite_assets"
     __table_args__ = (
         UniqueConstraint("user_id", "asset_id", name="uq_user_favorite_asset"),
+        Index("ix_user_favorite_assets_user_market", "user_id", "market_type"),
         Base.__table_args__,
     )
 
@@ -185,6 +198,10 @@ class UserFavoriteAsset(Base, TimestampMixin):
     asset_id: Mapped[int] = mapped_column(
         PKType, ForeignKey("assets.id", ondelete="RESTRICT"), nullable=False
     )
+    market_type: Mapped[str] = mapped_column(String(16), nullable=False, default="LIVE")
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    asset: Mapped["Asset"] = relationship()
 
 
 class MarketQuote(Base, TimestampMixin):

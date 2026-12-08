@@ -1,6 +1,7 @@
-"""Authentication, session, verification, and password recovery schemas."""
+"""Authentication, session, verification, OTP, and password recovery schemas."""
 
 from datetime import datetime
+import re
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
@@ -10,9 +11,10 @@ class RegisterRequest(BaseModel):
 
     full_name: str = Field(min_length=2, max_length=150)
     email: EmailStr
-    password: str = Field(min_length=10, max_length=128)
-    confirm_password: str = Field(min_length=10, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
     country: str = Field(min_length=2, max_length=64)
+    country_code: str | None = Field(default=None, max_length=8)
     phone: str | None = Field(default=None, max_length=32)
     terms_accepted: bool
 
@@ -22,6 +24,10 @@ class RegisterRequest(BaseModel):
             raise ValueError("Passwords do not match.")
         if not self.terms_accepted:
             raise ValueError("Terms and conditions must be accepted.")
+        if self.phone:
+            digits = re.sub(r"\D", "", self.phone)
+            if len(digits) < 6 or len(digits) > 15:
+                raise ValueError("Phone number must contain between 6 and 15 digits.")
         return self
 
 
@@ -50,6 +56,9 @@ class RegisterResponse(BaseModel):
     status: str
     email_verified: bool
     dev_verification_token: str | None = None
+    dev_verification_otp: str | None = None
+    otp_expires_in_seconds: int = 600
+    resend_cooldown_seconds: int = 60
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -58,8 +67,8 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(min_length=16, max_length=256)
-    new_password: str = Field(min_length=10, max_length=128)
-    confirm_password: str = Field(min_length=10, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
 
     @model_validator(mode="after")
     def validate_match(self) -> "ResetPasswordRequest":
@@ -69,7 +78,17 @@ class ResetPasswordRequest(BaseModel):
 
 
 class VerifyEmailRequest(BaseModel):
-    token: str = Field(min_length=16, max_length=256)
+    """Supports either single-use verification token link OR email + 6-digit OTP."""
+
+    token: str | None = Field(default=None, min_length=16, max_length=256)
+    email: EmailStr | None = None
+    otp: str | None = Field(default=None, pattern=r"^\d{6}$")
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "VerifyEmailRequest":
+        if not self.token and not (self.email and self.otp):
+            raise ValueError("Provide either a verification token or email with 6-digit OTP.")
+        return self
 
 
 class ResendVerificationRequest(BaseModel):
@@ -78,8 +97,8 @@ class ResendVerificationRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=10, max_length=128)
-    confirm_password: str = Field(min_length=10, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
 
     @model_validator(mode="after")
     def validate_match(self) -> "ChangePasswordRequest":
@@ -91,6 +110,18 @@ class ChangePasswordRequest(BaseModel):
 class MessageResponse(BaseModel):
     message: str
     dev_token: str | None = None
+    dev_otp: str | None = None
+    cooldown_seconds: int | None = None
+
+
+class GoogleOAuthStatusResponse(BaseModel):
+    enabled: bool
+    message: str
+
+
+class GoogleOAuthStartResponse(BaseModel):
+    authorization_url: str
+    state: str
 
 
 class SessionOut(BaseModel):

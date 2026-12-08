@@ -125,4 +125,67 @@ export const walletService = {
     );
     return data;
   },
+
+  async getWalletsOverview(): Promise<{
+    items: Array<{
+      wallet_id: number | null;
+      account_id: number | null;
+      account_type: "DEMO" | "LIVE";
+      currency: string;
+      status: string;
+      available_balance: string;
+      reserved_balance: string;
+      total_balance: string;
+      real_money_enabled: boolean;
+      label: string;
+      notice: string;
+    }>;
+    live_wallet_enabled: boolean;
+    live_wallet_notice: string;
+  }> {
+    const { data } = await apiClient.get("/wallets");
+    return data;
+  },
+
+  async getTransactionLedger(transactionId: number): Promise<{
+    transaction_id: number;
+    transaction_reference: string;
+    journal: {
+      id: number;
+      journal_reference: string;
+      status: string;
+      posted_at: string;
+    } | null;
+    debit_entries: Array<{
+      id: number;
+      account_code: string;
+      account_name: string;
+      debit_amount: string;
+      credit_amount: string;
+      currency_code: string;
+    }>;
+    credit_entries: Array<{
+      id: number;
+      account_code: string;
+      account_name: string;
+      debit_amount: string;
+      credit_amount: string;
+      currency_code: string;
+    }>;
+  }> {
+    const { data } = await apiClient.get(`/transactions/${transactionId}/ledger`);
+    return data;
+  },
+
+  async getWalletReconciliation(walletId: number): Promise<{
+    wallet_id: number;
+    status: "MATCHED" | "MISMATCHED";
+    journal_total_debits: string;
+    journal_total_credits: string;
+    journals_balanced: boolean;
+    delta: string;
+  }> {
+    const { data } = await apiClient.get(`/wallets/${walletId}/reconciliation`);
+    return data;
+  },
 };

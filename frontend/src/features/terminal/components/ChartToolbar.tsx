@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { useChartAnalysisStore } from "../stores/useChartAnalysisStore";
 import { useTerminalStore } from "../stores/useTerminalStore";
+import { marketService } from "../../../services/marketService";
+import type { ChartAppearancePreferences } from "../types/terminal";
 import { ChartTypeSelector } from "./ChartTypeSelector";
 import { TimeframeSelector } from "./TimeframeSelector";
 
@@ -46,7 +48,35 @@ export function ChartToolbar({
     setDrawingToolbarOpen,
     chartSettingsOpen,
     setChartSettingsOpen,
+    chartPreferences,
+    updateChartPreferences,
   } = useTerminalStore();
+
+  const applyAndSavePrefs = (patch: Partial<ChartAppearancePreferences>) => {
+    updateChartPreferences(patch);
+    marketService
+      .saveChartPreferences({
+        ...(patch.displayTimezone !== undefined
+          ? { display_timezone: patch.displayTimezone }
+          : {}),
+        ...(patch.showGrid !== undefined ? { show_grid: patch.showGrid } : {}),
+        ...(patch.showPriceScale !== undefined
+          ? { show_price_scale: patch.showPriceScale }
+          : {}),
+        ...(patch.showTimeScale !== undefined
+          ? { show_time_scale: patch.showTimeScale }
+          : {}),
+        ...(patch.showLastPriceLine !== undefined
+          ? { show_last_price_line: patch.showLastPriceLine }
+          : {}),
+        ...(patch.upColor !== undefined ? { up_color: patch.upColor } : {}),
+        ...(patch.downColor !== undefined ? { down_color: patch.downColor } : {}),
+        ...(patch.backgroundColor !== undefined
+          ? { background_color: patch.backgroundColor }
+          : {}),
+      })
+      .catch(() => {});
+  };
 
   const {
     activeIndicators,
@@ -60,8 +90,8 @@ export function ChartToolbar({
   } = useChartAnalysisStore();
 
   return (
-    <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-borderSubtle bg-surface px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="relative flex items-center justify-between gap-2 overflow-x-auto whitespace-nowrap border-b border-borderSubtle bg-surface px-3 py-1">
+      <div className="flex shrink-0 items-center gap-1.5">
         <TimeframeSelector
           supportedTimeframes={supportedTimeframes}
           value={timeframe}
@@ -213,14 +243,93 @@ export function ChartToolbar({
       </div>
 
       {chartSettingsOpen && (
-        <div className="absolute right-3 top-11 z-30 w-56 rounded-lg border border-borderSubtle bg-surface p-3 text-xs shadow-xl">
-          <p className="font-semibold text-white">Chart Preferences</p>
-          <p className="mt-1 text-[11px] text-slate-400">
-            Theme: Dark Obsidian (default)
-          </p>
-          <p className="mt-1 text-[11px] text-slate-400">
-            Active Tool: {useTerminalStore.getState().activeDrawingTool}
-          </p>
+        <div
+          role="dialog"
+          aria-label="Chart Preferences"
+          className="absolute right-3 top-11 z-30 w-64 space-y-3 rounded-xl border border-borderSubtle bg-[#101010] p-3.5 text-xs shadow-2xl"
+        >
+          <div className="flex items-center justify-between border-b border-borderSubtle pb-2">
+            <p className="font-semibold text-white">Chart Preferences</p>
+            <button
+              type="button"
+              onClick={() => setChartSettingsOpen(false)}
+              className="text-[11px] text-slate-400 hover:text-white"
+            >
+              Done
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="chart-timezone-select"
+              className="block text-[11px] font-medium text-slate-400"
+            >
+              Display Timezone
+            </label>
+            <select
+              id="chart-timezone-select"
+              value={chartPreferences.displayTimezone}
+              onChange={(e) =>
+                applyAndSavePrefs({ displayTimezone: e.target.value })
+              }
+              className="w-full rounded-lg border border-borderSubtle bg-canvas px-2.5 py-1.5 text-xs text-white"
+            >
+              <option value="UTC">UTC</option>
+              <option value="LOCAL">Browser Local Time</option>
+              <option value="America/New_York">New York (ET)</option>
+              <option value="Europe/London">London (GMT/BST)</option>
+              <option value="Asia/Tokyo">Tokyo (JST)</option>
+              <option value="Asia/Kolkata">India (IST)</option>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="chart-palette-select"
+              className="block text-[11px] font-medium text-slate-400"
+            >
+              Candle Theme
+            </label>
+            <select
+              id="chart-palette-select"
+              value={`${chartPreferences.upColor}|${chartPreferences.downColor}`}
+              onChange={(e) => {
+                const [upColor, downColor] = e.target.value.split("|");
+                applyAndSavePrefs({ upColor, downColor });
+              }}
+              className="w-full rounded-lg border border-borderSubtle bg-canvas px-2.5 py-1.5 text-xs text-white"
+            >
+              <option value="#20C997|#F05D5E">Emerald / Crimson</option>
+              <option value="#D6A94F|#F05D5E">Prime Gold / Crimson</option>
+              <option value="#10B981|#EF4444">Classic Green / Red</option>
+            </select>
+          </div>
+
+          <div className="space-y-2 border-t border-borderSubtle pt-2.5">
+            {(
+              [
+                { key: "showGrid", label: "Show Grid Lines" },
+                { key: "showPriceScale", label: "Show Price Scale" },
+                { key: "showTimeScale", label: "Show Time Scale" },
+                { key: "showLastPriceLine", label: "Show Last-Price Line" },
+              ] as const
+            ).map((opt) => (
+              <label
+                key={opt.key}
+                className="flex cursor-pointer items-center justify-between text-[11px] text-slate-300"
+              >
+                <span>{opt.label}</span>
+                <input
+                  type="checkbox"
+                  checked={chartPreferences[opt.key]}
+                  onChange={(e) =>
+                    applyAndSavePrefs({ [opt.key]: e.target.checked })
+                  }
+                  className="rounded border-borderSubtle bg-canvas"
+                />
+              </label>
+            ))}
+          </div>
         </div>
       )}
     </div>

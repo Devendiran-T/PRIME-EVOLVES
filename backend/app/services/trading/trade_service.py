@@ -1,6 +1,7 @@
 """Primary trade creation and query orchestration service."""
 
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from uuid import uuid4
 
 from sqlalchemy import desc, select
@@ -30,6 +31,7 @@ def _to_trade_out(trade: Trade, asset: Asset | None = None) -> TradeOut:
         account_id=trade.account_id,
         asset_id=trade.asset_id,
         asset_symbol=asset.symbol if asset else None,
+        asset_name=asset.display_name if asset else None,
         asset_category=asset.category.code if asset and asset.category else None,
         provider_id=trade.provider_id,
         account_type=trade.account_type,
@@ -38,6 +40,9 @@ def _to_trade_out(trade: Trade, asset: Asset | None = None) -> TradeOut:
         amount=trade.amount,
         currency=trade.currency,
         payout_percentage=trade.payout_percentage,
+        capital_percentage=trade.capital_percentage,
+        potential_profit=trade.potential_profit,
+        expected_return=trade.expected_return,
         entry_price=trade.entry_price,
         entry_timestamp=trade.entry_timestamp,
         expiry_duration=trade.expiry_duration,
@@ -48,6 +53,7 @@ def _to_trade_out(trade: Trade, asset: Asset | None = None) -> TradeOut:
         total_return=trade.total_return,
         status=trade.status,
         result=trade.result,
+        server_time=datetime.now(timezone.utc),
         created_at=trade.created_at,
         updated_at=trade.updated_at,
     )
@@ -96,6 +102,21 @@ class TradeService:
         now = datetime.now(timezone.utc)
         expiry_ts = ExpiryService.compute_expiry_timestamp(now, payload.expiry_seconds)
 
+        available_capital = account.balance
+        capital_pct = (
+            ((payload.amount / available_capital) * Decimal("100")).quantize(
+                Decimal("0.0001"), rounding=ROUND_HALF_UP
+            )
+            if available_capital > Decimal("0")
+            else Decimal("0.0000")
+        )
+        potential_profit = (
+            (payload.amount * payout_pct) / Decimal("100")
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        expected_return = (payload.amount + potential_profit).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+
         trade = Trade(
             public_trade_id=f"TRD-{uuid4().hex[:12].upper()}",
             user_id=user.id,
@@ -108,6 +129,9 @@ class TradeService:
             amount=payload.amount,
             currency=account.currency,
             payout_percentage=payout_pct,
+            capital_percentage=capital_pct,
+            potential_profit=potential_profit,
+            expected_return=expected_return,
             entry_price=entry_price,
             entry_timestamp=now,
             expiry_duration=payload.expiry_seconds,

@@ -24,12 +24,19 @@ export interface IndicatorOutputSeries {
   points: IndicatorPoint[];
 }
 
+export interface IndicatorReferenceLine {
+  value: number;
+  color: string;
+  label?: string;
+}
+
 export interface IndicatorCalculationResult {
   indicatorId: string;
   placement: "overlay" | "pane";
   insufficientData: boolean;
   volumeUnavailable: boolean;
   series: IndicatorOutputSeries[];
+  referenceLines?: IndicatorReferenceLine[];
 }
 
 export interface IndicatorSettings {
@@ -46,12 +53,23 @@ export interface IndicatorSettings {
   tenkanPeriod?: number;
   kijunPeriod?: number;
   senkouBPeriod?: number;
+  displacement?: number;
+  showTenkan?: boolean;
+  showKijun?: boolean;
+  showSenkouA?: boolean;
+  showSenkouB?: boolean;
+  showChikou?: boolean;
+  bullishColor?: string;
+  bearishColor?: string;
+  sessionReset?: boolean;
   step?: number;
   maxStep?: number;
   overbought?: number;
   oversold?: number;
   source?: PriceSource;
   color?: string;
+  upperColor?: string;
+  lowerColor?: string;
   lineWidth?: number;
   lineStyle?: "solid" | "dashed" | "dotted";
 }
@@ -149,12 +167,24 @@ export function calcWMA(
   return finitePoints(out);
 }
 
-export function calcVWAP(candles: OHLCVCandle[]): IndicatorPoint[] {
+export function calcVWAP(
+  candles: OHLCVCandle[],
+  sessionReset = true
+): IndicatorPoint[] {
   if (!hasValidVolume(candles)) return [];
   let cumPV = 0;
   let cumVol = 0;
+  let activeDay = "";
   const out: IndicatorPoint[] = [];
   for (const c of candles) {
+    if (sessionReset) {
+      const dayKey = new Date(c.time * 1000).toISOString().slice(0, 10);
+      if (dayKey !== activeDay) {
+        activeDay = dayKey;
+        cumPV = 0;
+        cumVol = 0;
+      }
+    }
     const vol = c.volume ?? 0;
     if (vol <= 0) continue;
     const tp = (c.high + c.low + c.close) / 3;
@@ -525,20 +555,36 @@ export function calcIchimoku(
   candles: OHLCVCandle[],
   tenkanP = 9,
   kijunP = 26,
-  senkouBP = 52
+  senkouBP = 52,
+  displacement = 26
 ): {
   tenkan: IndicatorPoint[];
   kijun: IndicatorPoint[];
   senkouA: IndicatorPoint[];
   senkouB: IndicatorPoint[];
+  chikou: IndicatorPoint[];
 } {
   const mid = (slice: OHLCVCandle[]) =>
     (Math.max(...slice.map((c) => c.high)) + Math.min(...slice.map((c) => c.low))) / 2;
+
+  const intervalSec =
+    candles.length >= 2 ? Math.max(1, candles[1].time - candles[0].time) : 60;
+  const lastCandleTime = candles.length > 0 ? candles[candles.length - 1].time : 0;
+
+  const resolveForwardTime = (idx: number, shift: number) => {
+    const targetIdx = idx + shift;
+    if (targetIdx < candles.length) {
+      return candles[targetIdx].time;
+    }
+    const extraBars = targetIdx - (candles.length - 1);
+    return lastCandleTime + extraBars * intervalSec;
+  };
 
   const tenkan: IndicatorPoint[] = [];
   const kijun: IndicatorPoint[] = [];
   const senkouA: IndicatorPoint[] = [];
   const senkouB: IndicatorPoint[] = [];
+  const chikou: IndicatorPoint[] = [];
 
   for (let i = 0; i < candles.length; i++) {
     const t = candles[i].time;
@@ -547,14 +593,31 @@ export function calcIchimoku(
     const bVal = i >= senkouBP - 1 ? mid(candles.slice(i - senkouBP + 1, i + 1)) : null;
     if (tVal !== null) tenkan.push({ time: t, value: tVal });
     if (kVal !== null) kijun.push({ time: t, value: kVal });
-    if (tVal !== null && kVal !== null) senkouA.push({ time: t, value: (tVal + kVal) / 2 });
-    if (bVal !== null) senkouB.push({ time: t, value: bVal });
+    if (tVal !== null && kVal !== null) {
+      senkouA.push({
+        time: resolveForwardTime(i, displacement),
+        value: (tVal + kVal) / 2,
+      });
+    }
+    if (bVal !== null) {
+      senkouB.push({
+        time: resolveForwardTime(i, displacement),
+        value: bVal,
+      });
+    }
+    if (i >= displacement) {
+      chikou.push({
+        time: candles[i - displacement].time,
+        value: candles[i].close,
+      });
+    }
   }
   return {
     tenkan: finitePoints(tenkan),
     kijun: finitePoints(kijun),
     senkouA: finitePoints(senkouA),
     senkouB: finitePoints(senkouB),
+    chikou: finitePoints(chikou),
   };
 }
 
@@ -624,7 +687,7 @@ export function computeIndicator(
     }
     case "vwap": {
       const volOk = hasValidVolume(candles);
-      const pts = volOk ? calcVWAP(candles) : [];
+      const pts = volOk ? calcVWAP(candles, settings.sessionReset ?? true) : [];
       return {
         indicatorId,
         placement: "overlay",
@@ -641,9 +704,9 @@ export function computeIndicator(
         insufficientData: bb.middle.length === 0,
         volumeUnavailable: false,
         series: [
-          { key: "bb_upper", label: "BB Upper", color, lineWidth, lineStyle, points: bb.upper },
+          { key: "bb_upper", label: "BB Upper", color: settings.upperColor ?? color, lineWidth, lineStyle, points: bb.upper },
           { key: "bb_mid", label: "BB Middle", color: "#94a3b8", lineWidth: 1, lineStyle: "dashed", points: bb.middle },
-          { key: "bb_lower", label: "BB Lower", color, lineWidth, lineStyle, points: bb.lower },
+          { key: "bb_lower", label: "BB Lower", color: settings.lowerColor ?? color, lineWidth, lineStyle, points: bb.lower },
         ],
       };
     }
@@ -662,18 +725,56 @@ export function computeIndicator(
       };
     }
     case "ichimoku": {
-      const ich = calcIchimoku(candles, settings.tenkanPeriod ?? 9, settings.kijunPeriod ?? 26, settings.senkouBPeriod ?? 52);
+      const ich = calcIchimoku(
+        candles,
+        settings.tenkanPeriod ?? 9,
+        settings.kijunPeriod ?? 26,
+        settings.senkouBPeriod ?? 52,
+        settings.displacement ?? 26
+      );
+      const series: IndicatorOutputSeries[] = [];
+      if (settings.showTenkan !== false) {
+        series.push({ key: "tenkan", label: "Tenkan", color: "#22d3ee", lineWidth, lineStyle, points: ich.tenkan });
+      }
+      if (settings.showKijun !== false) {
+        series.push({ key: "kijun", label: "Kijun", color: "#f43f5e", lineWidth, lineStyle, points: ich.kijun });
+      }
+      if (settings.showSenkouA !== false) {
+        series.push({
+          key: "senkou_a",
+          label: "Span A",
+          color: settings.bullishColor ?? "#20C997",
+          lineWidth: 1,
+          lineStyle: "dashed",
+          points: ich.senkouA,
+        });
+      }
+      if (settings.showSenkouB !== false) {
+        series.push({
+          key: "senkou_b",
+          label: "Span B",
+          color: settings.bearishColor ?? "#F05D5E",
+          lineWidth: 1,
+          lineStyle: "dashed",
+          points: ich.senkouB,
+        });
+      }
+      if (settings.showChikou !== false) {
+        series.push({
+          key: "chikou",
+          label: "Chikou",
+          color: "#a78bfa",
+          lineWidth: 1,
+          lineStyle: "dotted",
+          points: ich.chikou,
+        });
+      }
       return {
         indicatorId,
         placement: "overlay",
         insufficientData: ich.tenkan.length === 0,
         volumeUnavailable: false,
-        series: [
-          { key: "tenkan", label: "Tenkan", color: "#22d3ee", lineWidth, lineStyle, points: ich.tenkan },
-          { key: "kijun", label: "Kijun", color: "#f43f5e", lineWidth, lineStyle, points: ich.kijun },
-          { key: "senkou_a", label: "Span A", color: "#10b981", lineWidth: 1, lineStyle: "dashed", points: ich.senkouA },
-          { key: "senkou_b", label: "Span B", color: "#f59e0b", lineWidth: 1, lineStyle: "dashed", points: ich.senkouB },
-        ],
+        series,
       };
     }
     case "psar": {
@@ -688,12 +789,18 @@ export function computeIndicator(
     }
     case "rsi": {
       const pts = calcRSI(candles, settings.period ?? 14, source);
+      const ob = settings.overbought ?? 70;
+      const os = settings.oversold ?? 30;
       return {
         indicatorId,
         placement: "pane",
         insufficientData: pts.length === 0,
         volumeUnavailable: false,
         series: [{ key: "rsi", label: `RSI(${settings.period ?? 14})`, color, lineWidth, lineStyle, points: pts }],
+        referenceLines: [
+          { value: ob, color: "#F05D5E", label: `OB ${ob}` },
+          { value: os, color: "#20C997", label: `OS ${os}` },
+        ],
       };
     }
     case "macd": {
@@ -712,6 +819,8 @@ export function computeIndicator(
     }
     case "stochastic": {
       const st = calcStochastic(candles, settings.kPeriod ?? 14, settings.dPeriod ?? 3, settings.smooth ?? 3);
+      const ob = settings.overbought ?? 80;
+      const os = settings.oversold ?? 20;
       return {
         indicatorId,
         placement: "pane",
@@ -720,6 +829,10 @@ export function computeIndicator(
         series: [
           { key: "stoch_k", label: "%K", color, lineWidth, lineStyle, points: st.k },
           { key: "stoch_d", label: "%D", color: "#f59e0b", lineWidth: 1, lineStyle, points: st.d },
+        ],
+        referenceLines: [
+          { value: ob, color: "#F05D5E", label: `OB ${ob}` },
+          { value: os, color: "#20C997", label: `OS ${os}` },
         ],
       };
     }

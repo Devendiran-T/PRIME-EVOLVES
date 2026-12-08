@@ -147,8 +147,8 @@ describe("Platform & Auth Frontend", () => {
       </QueryClientProvider>
     );
 
-    expect(screen.getByText(/Welcome, Alex Morgan/i)).toBeInTheDocument();
-    expect(screen.getByText(/DEMO-1-ABCD/i)).toBeInTheDocument();
+    expect(screen.getByText(/Welcome back, Alex/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/DEMO-1-ABCD/i).length).toBeGreaterThan(0);
   });
 
   it("redirects unauthenticated users via ProtectedRoute", () => {
@@ -177,26 +177,55 @@ describe("Platform & Auth Frontend", () => {
     expect(screen.getByRole("button", { name: /REAL \(Locked\)/i })).toBeDisabled();
   });
 
-  it("renders RegisterPage, LoginPage, and ForgotPasswordPage", async () => {
+  it("renders RegisterPage, LoginPage, and ForgotPasswordPage with credential autofill attributes", async () => {
+    localStorage.setItem("pe_saved_email", "saved@example.com");
     const forgotSpy = vi
       .spyOn(authService, "forgotPassword")
       .mockResolvedValue({ message: "Reset instructions issued." });
+    vi.spyOn(authService, "getGoogleOAuthStatus").mockResolvedValue({
+      enabled: false,
+      message: "OAuth not configured",
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
 
     render(
-      <MemoryRouter>
-        <RegisterPage />
-        <LoginPage />
-      </MemoryRouter>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <RegisterPage />
+        </MemoryRouter>
+      </QueryClientProvider>
     );
-
     expect(screen.getAllByText(/Create Account/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Sign In/i).length).toBeGreaterThan(0);
 
     cleanup();
     render(
-      <MemoryRouter>
-        <ForgotPasswordPage />
-      </MemoryRouter>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <LoginPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(screen.getAllByText(/Sign In/i).length).toBeGreaterThan(0);
+
+    const loginEmail = screen.getByLabelText(/Email Address/i);
+    expect(loginEmail).toHaveAttribute("autocomplete", "username");
+    expect(loginEmail).toHaveValue("saved@example.com");
+    expect(screen.getByLabelText(/^Password$/i)).toHaveAttribute(
+      "autocomplete",
+      "current-password"
+    );
+    localStorage.removeItem("pe_saved_email");
+
+    cleanup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ForgotPasswordPage />
+        </MemoryRouter>
+      </QueryClientProvider>
     );
     const forgotBtn = screen.getByRole("button", { name: /Request Password Reset/i });
     fireEvent.change(screen.getByLabelText(/Email Address/i), {

@@ -100,7 +100,27 @@ class WebSocketManager:
             return False
         entry.subscriptions.discard(channel)
         self._channel_subscribers[channel].discard(connection_id)
+        if not self._channel_subscribers[channel]:
+            self._channel_subscribers.pop(channel, None)
         return True
+
+    def unsubscribe_prefix(self, connection_id: str, prefix: str) -> list[str]:
+        """Remove all subscriptions on a connection matching a channel prefix."""
+        entry = self._connections.get(connection_id)
+        if entry is None:
+            return []
+        removed = [ch for ch in list(entry.subscriptions) if ch.startswith(prefix)]
+        for ch in removed:
+            self.unsubscribe(connection_id, ch)
+        return removed
+
+    def list_active_channels(self, prefix: str = "") -> list[str]:
+        """List channels that currently have at least one active subscriber."""
+        return [
+            ch
+            for ch, subs in list(self._channel_subscribers.items())
+            if subs and (not prefix or ch.startswith(prefix))
+        ]
 
     async def handle_client_message(self, connection_id: str, raw_message: str) -> None:
         """Validate and dispatch incoming client WebSocket messages."""
@@ -162,6 +182,11 @@ class WebSocketManager:
         """Broadcast a JSON message to all subscribers on a channel."""
         for conn_id in list(self._channel_subscribers.get(channel, set())):
             await self.send_json(conn_id, payload)
+
+    def touch_heartbeat(self, connection_id: str) -> None:
+        entry = self._connections.get(connection_id)
+        if entry is not None:
+            entry.last_heartbeat_at = datetime.now(timezone.utc)
 
     @property
     def active_connection_count(self) -> int:

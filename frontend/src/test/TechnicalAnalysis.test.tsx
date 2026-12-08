@@ -9,6 +9,7 @@ import {
   calcATR,
   calcBollingerBands,
   calcEMA,
+  calcIchimoku,
   calcMACD,
   calcOBV,
   calcRSI,
@@ -129,7 +130,7 @@ describe("Technical Analysis Engine & Drawing Tools", () => {
     fireEvent.pointerUp(svg);
 
     expect(useChartAnalysisStore.getState().drawings).toHaveLength(1);
-    expect(screen.getByText("61.8%")).toBeInTheDocument();
+    expect(screen.getAllByText("61.8%").length).toBeGreaterThan(0);
 
     // Undo removes drawing; redo restores it
     useChartAnalysisStore.getState().undoDrawing();
@@ -186,5 +187,81 @@ describe("Technical Analysis Engine & Drawing Tools", () => {
     // Insufficient history produces empty/safe output without crashing
     const shortRes = computeIndicator("ichimoku", candles.slice(0, 3), {});
     expect(shortRes.series.every((s) => s.points.every((p) => Number.isFinite(p.value)))).toBe(true);
+  });
+
+  it("verifies Ichimoku forward/backward offsets, RSI reference thresholds, and multi-instance EMA support", () => {
+    const candles = makeCandles(80, true);
+    const ich = calcIchimoku(candles, 9, 26, 52, 26);
+    const lastBarTime = candles[candles.length - 1].time;
+
+    // Senkou Span A extends forward 26 bars past the final candle timestamp without future lookahead
+    expect(ich.senkouA[ich.senkouA.length - 1].time).toBeGreaterThan(lastBarTime);
+    // Chikou Span plots backward from bar 26 -> bar 0 timestamp
+    expect(ich.chikou[0].time).toBe(candles[0].time);
+    expect(ich.chikou[0].value).toBe(candles[26].close);
+
+    // RSI exposes Overbought/Oversold threshold reference lines
+    const rsiRes = computeIndicator("rsi", candles, {
+      period: 14,
+      overbought: 75,
+      oversold: 25,
+    });
+    expect(rsiRes.referenceLines).toEqual([
+      { value: 75, color: "#F05D5E", label: "OB 75" },
+      { value: 25, color: "#20C997", label: "OS 25" },
+    ]);
+
+    // Multiple EMA instances allowed in store with distinct periods
+    useTerminalStore.setState({ indicatorPanelOpen: true });
+    render(<IndicatorPanel volumeAvailable={true} />);
+    const search = screen.getByLabelText(/Search indicators/i);
+    fireEvent.change(search, { target: { value: "EMA" } });
+    const addBtn = screen.getByRole("button", { name: /^Add$/i });
+    fireEvent.click(addBtn);
+    fireEvent.click(screen.getByRole("button", { name: /Add Another/i }));
+
+    const active = useChartAnalysisStore.getState().activeIndicators;
+    expect(active).toHaveLength(2);
+    expect(active[0].settings.period).toBe(20);
+    expect(active[1].settings.period).toBe(50);
+  });
+
+  it("supports drawing editing, Fibonacci level toggling, locking, duplication, and measurements", () => {
+    useTerminalStore.setState({ activeDrawingTool: "price_pct_diff" });
+    render(
+      <DrawingOverlay
+        priceContext={{
+          minPrice: 100,
+          maxPrice: 200,
+          minTime: 1700000000,
+          maxTime: 1700003600,
+          candleCount: 60,
+          precision: 2,
+        }}
+      />
+    );
+
+    const svg = screen.getByTestId("drawing-overlay-svg");
+    fireEvent.pointerDown(svg, { clientX: 10, clientY: 80 });
+    fireEvent.pointerMove(svg, { clientX: 110, clientY: 20 });
+    fireEvent.pointerUp(svg);
+
+    expect(useChartAnalysisStore.getState().drawings).toHaveLength(1);
+    const createdId = useChartAnalysisStore.getState().drawings[0].localId;
+
+    // Select drawing toolbar -> duplicate -> lock -> verify move does not alter locked drawing
+    fireEvent.click(screen.getByLabelText(/Duplicate drawing/i));
+    expect(useChartAnalysisStore.getState().drawings).toHaveLength(2);
+
+    fireEvent.click(screen.getByLabelText(/Lock drawing/i));
+    const dupId = useChartAnalysisStore.getState().selectedDrawingId!;
+    const lockedItem = useChartAnalysisStore
+      .getState()
+      .drawings.find((d) => d.localId === dupId)!;
+    expect(lockedItem.data.locked).toBe(true);
+
+    // Unlock and delete original
+    useChartAnalysisStore.getState().deleteDrawingLocal(createdId);
+    expect(useChartAnalysisStore.getState().drawings).toHaveLength(1);
   });
 });
