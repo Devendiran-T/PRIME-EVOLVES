@@ -645,3 +645,45 @@ def delete_chart_layout(
     db.delete(record)
     db.commit()
     return {"deleted": True}
+
+
+@chart_router.get("/analysis/{asset_id}")
+async def get_chart_market_intelligence(
+    asset_id: int,
+    market_type: str = Query(..., pattern="^(LIVE|OTC)$"),
+    timeframe: str = Query(default="1m", min_length=1),
+    limit: int = Query(default=120, ge=20, le=500),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return deterministic SMC/ICT, trend, volatility, and MTF market intelligence."""
+    from app.services.market_data.market_intelligence_service import (
+        MarketIntelligenceService,
+    )
+
+    return await MarketIntelligenceService(db).analyze_asset(
+        asset_id=asset_id,
+        market_type=market_type,
+        timeframe=timeframe,
+        limit=limit,
+    )
+
+
+@chart_router.get("/scanner")
+async def scan_market_opportunities(
+    timeframe: str = Query(default="1m", min_length=1),
+    category: str | None = Query(default=None),
+    market_type: str | None = Query(default=None),
+    limit_assets: int = Query(default=20, ge=1, le=50),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Scan available LIVE/OTC assets for trend, SMC, ICT, and volatility conditions."""
+    from app.services.market_data.market_intelligence_service import MarketScannerService
+
+    return await MarketScannerService(db).scan_markets(
+        timeframe=timeframe,
+        category=category,
+        market_type=market_type,
+        limit_assets=limit_assets,
+    )

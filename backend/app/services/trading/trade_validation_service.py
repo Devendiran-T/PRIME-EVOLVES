@@ -1,5 +1,6 @@
 """Server-side trade request validation service."""
 
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -72,18 +73,38 @@ class TradeValidationService:
                 f"No market data provider configured for {asset.symbol}."
             )
 
-        supported_expiries = asset.supported_expiry_options or [60, 120, 300]
-        if payload.expiry_seconds not in supported_expiries:
-            raise ValidationException(
-                f"Unsupported expiry {payload.expiry_seconds}s for {asset.symbol}. Allowed: {supported_expiries}"
+        if payload.client_request_timestamp is not None:
+            req_ts = (
+                payload.client_request_timestamp.astimezone(timezone.utc)
+                if payload.client_request_timestamp.tzinfo
+                else payload.client_request_timestamp.replace(tzinfo=timezone.utc)
             )
+            drift_sec = abs((datetime.now(timezone.utc) - req_ts).total_seconds())
+            if drift_sec > 30:
+                raise ValidationException(
+                    "Trade request timestamp is stale or out of sync with server clock."
+                )
+
+        supported_expiries = asset.supported_expiry_options or [60, 120, 300]
+        if payload.expiry_mode == "CLOCK":
+            if 60 not in supported_expiries:
+                raise ValidationException(
+                    f"Clock-based 1m expiry mode is not supported for {asset.symbol}."
+                )
+            rule_duration = 60
+        else:
+            if payload.expiry_seconds not in supported_expiries:
+                raise ValidationException(
+                    f"Unsupported expiry {payload.expiry_seconds}s for {asset.symbol}. Allowed: {supported_expiries}"
+                )
+            rule_duration = payload.expiry_seconds
 
         payout_pct, min_amt, max_amt, draw_policy = (
             self.payout_service.get_contract_rules(
                 asset,
                 market_type=asset.market_type,
                 account_type=account.account_type,
-                expiry_duration=payload.expiry_seconds,
+                expiry_duration=rule_duration,
             )
         )
 

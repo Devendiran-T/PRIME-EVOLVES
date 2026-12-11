@@ -78,7 +78,14 @@ export function TerminalLayout() {
 
   useTradeWebSocket(activeAccount?.id ?? null, (eventPayload) => {
     queryClient.invalidateQueries({ queryKey: ["open-trades"] });
-    queryClient.invalidateQueries({ queryKey: ["trade-history"] });
+    if (
+      eventPayload?.type &&
+      ["trade_won", "trade_lost", "trade_draw", "trade_cancelled", "trade_rejected"].includes(
+        eventPayload.type
+      )
+    ) {
+      queryClient.invalidateQueries({ queryKey: ["trade-history"] });
+    }
     accountService
       .getActiveAccount()
       .then(setActiveAccount)
@@ -165,7 +172,6 @@ export function TerminalLayout() {
           selectedAsset={selectedAsset}
           connectionStatus={connectionStatus}
           onOpenPairSelector={() => setPairPopoverOpen(true)}
-          hideAssetTabs
         />
       </motion.div>
 

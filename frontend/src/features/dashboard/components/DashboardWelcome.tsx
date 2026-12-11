@@ -1,8 +1,16 @@
 import { Bell, Calendar, UserCircle } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
+import { TiltCard3D } from "../../../components/animations/TiltCard3D";
 import { StatusBadge } from "../../../components/common/StatusBadge";
 import { ROUTES } from "../../../constants/routes";
 import type { AuthUser } from "../../../types/auth";
+
+const ThreeMorphScene = lazy(() =>
+  import("../../../components/animations/ThreeMorphScene").then((m) => ({
+    default: m.ThreeMorphScene,
+  }))
+);
 
 interface DashboardWelcomeProps {
   user: AuthUser | null;
@@ -25,8 +33,9 @@ export function DashboardWelcome({
   });
 
   return (
-    <div className="flex flex-col justify-between gap-4 rounded-2xl border border-gold/25 bg-gradient-to-r from-obsidianCard via-obsidianPanel to-obsidianSecondary p-5 sm:flex-row sm:items-center">
-      <div>
+    <TiltCard3D maxTilt={2.5} className="rounded-2xl p-5">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
             Welcome back, {firstName}
@@ -53,7 +62,12 @@ export function DashboardWelcome({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="hidden h-24 w-28 overflow-hidden rounded-xl border border-gold/20 bg-obsidian/70 md:block">
+          <Suspense fallback={null}>
+            <ThreeMorphScene intensity="compact" className="h-full w-full" />
+          </Suspense>
+        </div>
         <Link
           to={ROUTES.NOTIFICATIONS}
           className="relative inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-obsidian px-3 py-2 text-xs font-medium text-white transition hover:border-gold/45"
@@ -74,6 +88,7 @@ export function DashboardWelcome({
           <span>Profile</span>
         </Link>
       </div>
-    </div>
+      </div>
+    </TiltCard3D>
   );
 }

@@ -17,6 +17,7 @@ import { DashboardPage } from "../pages/Dashboard/DashboardPage";
 import { HistoryPage } from "../pages/History/HistoryPage";
 import { LandingPage } from "../pages/Landing/LandingPage";
 import { MarketsPage } from "../pages/Markets/MarketsPage";
+import { MarketScannerPage } from "../pages/Markets/MarketScannerPage";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { NotificationsPage } from "../pages/Notifications/NotificationsPage";
 import { ProfilePage } from "../pages/Profile/ProfilePage";
@@ -48,6 +49,7 @@ export const router = createBrowserRouter([
       { path: ROUTES.DASHBOARD, element: <DashboardPage /> },
       { path: "/app/dashboard", element: <DashboardPage /> },
       { path: ROUTES.MARKETS, element: <MarketsPage /> },
+      { path: ROUTES.SCANNER, element: <MarketScannerPage /> },
       { path: ROUTES.WATCHLIST, element: <WatchlistPage /> },
       { path: ROUTES.HISTORY, element: <HistoryPage /> },
       { path: "/app/history", element: <HistoryPage /> },

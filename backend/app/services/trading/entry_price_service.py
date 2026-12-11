@@ -6,7 +6,7 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ProviderUnavailableException, ValidationException
-from app.models.market import Asset
+from app.models.market import Asset, ProviderAsset
 from app.services.market_data.market_data_service import MarketDataService
 
 
@@ -18,15 +18,21 @@ class EntryPriceService:
         self.market_data = MarketDataService(db)
 
     async def capture_entry_price(
-        self, asset: Asset
+        self,
+        asset: Asset,
+        *,
+        mapping: ProviderAsset | None = None,
     ) -> tuple[Decimal, datetime, datetime]:
         """Return (entry_price, provider_timestamp, received_at) or raise on stale/unavailable."""
-        status_info = self.market_data.get_asset_status(asset.id)
-        if status_info.session_status == "CLOSED":
+        if asset.status != "ACTIVE" or not asset.is_tradable:
             raise ValidationException(f"Market is closed for {asset.symbol}.")
 
         quote = await self.market_data.get_latest_quote(
-            asset.id, market_type=asset.market_type
+            asset.id,
+            market_type=asset.market_type,
+            persist_quote=False,
+            asset=asset,
+            mapping=mapping,
         )
         if quote.price is None or quote.timestamp is None:
             raise ProviderUnavailableException(

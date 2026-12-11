@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { motion, useReducedMotion } from "framer-motion";
 import { ChevronDown, ChevronUp, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { providerService } from "../../../services/providerService";
@@ -20,8 +21,8 @@ interface BottomTradePanelProps {
 
 const TABS: { id: BottomPanelTab; label: string }[] = [
   { id: "open_trades", label: "Open Trades" },
+  { id: "results", label: "Closed Trades" },
   { id: "trade_history", label: "Trade History" },
-  { id: "results", label: "Results" },
   { id: "account_activity", label: "Account & Ledger" },
   { id: "market_info", label: "Market Info & Calendar" },
 ];
@@ -30,6 +31,7 @@ export function BottomTradePanel({
   selectedAsset,
   onRefresh,
 }: BottomTradePanelProps) {
+  const prefersReducedMotion = useReducedMotion();
   const activeAccount = useAuthStore((s) => s.activeAccount);
   const { bottomTab, bottomExpanded, setBottomTab, setBottomExpanded } =
     useTerminalStore();
@@ -158,7 +160,7 @@ export function BottomTradePanel({
               role="tab"
               aria-selected={bottomTab === tab.id}
               onClick={() => setBottomTab(tab.id)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`relative rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
                 bottomTab === tab.id
                   ? "border border-gold/30 bg-gold/10 text-champagne"
                   : "text-[#A3A3A3] hover:bg-[#151515] hover:text-white"
@@ -169,6 +171,13 @@ export function BottomTradePanel({
                 <span className="ml-1.5 rounded bg-gold/20 px-1.5 font-mono text-[10px] text-champagne">
                   {openTrades.length}
                 </span>
+              )}
+              {bottomTab === tab.id && !prefersReducedMotion && (
+                <motion.span
+                  layoutId="bottom-panel-tab-underline"
+                  className="absolute inset-x-2 -bottom-[1px] h-[2px] rounded-full bg-gradient-to-r from-gold to-champagne"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                />
               )}
             </button>
           ))}

@@ -1,6 +1,7 @@
 """Idempotent settlement engine and persistent job processor."""
 
-from datetime import datetime, timezone
+import asyncio
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.logging import get_logger
 from app.models.market import Asset
 from app.models.trading import SettlementJob, Trade, TradePriceSnapshot
+from app.schemas.market_data import QuoteOut
 from app.services.market_data.market_data_service import MarketDataService
 from app.services.trading.demo_balance_service import DemoBalanceService
 from app.services.trading.payout_service import PayoutService
@@ -19,6 +21,8 @@ from app.services.wallet.wallet_service import WalletService
 logger = get_logger(__name__)
 
 MAX_SETTLEMENT_ATTEMPTS = 3
+BACKOFF_BASE_SECONDS = 1.0
+MAX_BACKOFF_SECONDS = 8.0
 TERMINAL_TRADE_STATUSES = {"WON", "LOST", "DRAW", "REJECTED", "CANCELLED", "SETTLEMENT_REVIEW"}
 
 
@@ -36,7 +40,12 @@ class SettlementService:
         self.state_service = TradeStateService(db)
         self.wallet_service = WalletService(db)
 
-    async def settle_trade(self, trade_id: int) -> Trade | None:
+    async def settle_trade(
+        self,
+        trade_id: int,
+        *,
+        prefetched_quote: QuoteOut | None = None,
+    ) -> Trade | None:
         """Idempotently settle a single trade; never settles twice or fabricates prices."""
         trade = self.db.scalar(
             select(Trade).where(Trade.id == trade_id).with_for_update()
@@ -60,14 +69,14 @@ class SettlementService:
                 event_type="TRADE_EXPIRING",
                 payload={"expiry_timestamp": trade.expiry_timestamp.isoformat()},
             )
-        if trade.status == "EXPIRING":
+        if trade.status in {"EXPIRING", "RESULT_PENDING"}:
             self.state_service.transition(
                 trade,
                 "SETTLING",
                 event_type="TRADE_SETTLING",
             )
 
-        quote = await self.market_data.get_latest_quote(
+        quote = prefetched_quote or await self.market_data.get_latest_quote(
             trade.asset_id, market_type=trade.market_type
         )
         if (
@@ -90,10 +99,18 @@ class SettlementService:
                     )
                 else:
                     job.status = "PENDING"
+                    self.state_service.transition(
+                        trade,
+                        "RESULT_PENDING",
+                        event_type="TRADE_RESULT_PENDING",
+                        payload={"error": job.last_error, "attempts": job.attempts},
+                    )
             self.db.commit()
             return trade
 
         now = datetime.now(timezone.utc)
+        expiry_utc = _as_utc(trade.expiry_timestamp)
+        settlement_delay_ms = max(0.0, (now - expiry_utc).total_seconds() * 1000.0)
         self.db.add(
             TradePriceSnapshot(
                 trade_id=trade.id,
@@ -113,6 +130,12 @@ class SettlementService:
             entry_price=trade.entry_price,
             settlement_price=quote.price,
             draw_policy="REFUND_STAKE",
+        )
+        logger.info(
+            "Settled trade %s (%s) in %.1f ms after expiry",
+            trade.public_trade_id,
+            result,
+            settlement_delay_ms,
         )
 
         trade.settlement_price = quote.price
@@ -197,11 +220,46 @@ class SettlementService:
                 .order_by(SettlementJob.scheduled_at.asc())
             ).all()
         )
+        due_jobs = [job for job in jobs if _as_utc(job.scheduled_at) <= now]
+        if not due_jobs:
+            return 0
+
+        # Pre-fetch quotes concurrently once per unique (asset_id, market_type)
+        trades_by_id = {
+            t.id: t
+            for t in self.db.scalars(
+                select(Trade).where(Trade.id.in_([j.trade_id for j in due_jobs]))
+            ).all()
+        }
+        unique_keys = {
+            (t.asset_id, t.market_type)
+            for t in trades_by_id.values()
+            if t.status not in TERMINAL_TRADE_STATUSES
+        }
+        prefetched_quotes: dict[tuple[int, str], QuoteOut] = {}
+        if unique_keys:
+            keys_list = list(unique_keys)
+            results = await asyncio.gather(
+                *(
+                    self.market_data.get_latest_quote(aid, market_type=mtype)
+                    for aid, mtype in keys_list
+                ),
+                return_exceptions=True,
+            )
+            for key, res in zip(keys_list, results):
+                if isinstance(res, QuoteOut):
+                    prefetched_quotes[key] = res
+
         processed = 0
-        for job in jobs:
-            if _as_utc(job.scheduled_at) <= now:
-                job.status = "PROCESSING"
-                self.db.flush()
-                await self.settle_trade(job.trade_id)
-                processed += 1
+        for job in due_jobs:
+            job.status = "PROCESSING"
+            self.db.flush()
+            trade = trades_by_id.get(job.trade_id)
+            quote = (
+                prefetched_quotes.get((trade.asset_id, trade.market_type))
+                if trade is not None
+                else None
+            )
+            await self.settle_trade(job.trade_id, prefetched_quote=quote)
+            processed += 1
         return processed

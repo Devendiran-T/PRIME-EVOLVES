@@ -10,6 +10,7 @@ from app.integrations.market_data.base_provider import (
 from app.integrations.market_data.crypto.adapter import CoinbasePublicCryptoProvider
 from app.integrations.market_data.forex.adapter import ApiKeyGatedLiveProvider
 from app.integrations.market_data.otc.adapter import AuthorizedOTCProvider
+from app.integrations.quotex.market_data_adapter import QuotexMarketDataProvider
 
 
 class MarketDataProviderRegistry:
@@ -78,6 +79,22 @@ class MarketDataProviderRegistry:
             AuthorizedOTCProvider(
                 api_key=settings.otc_provider_api_key,
                 provider_name=settings.otc_provider,
+            )
+        )
+        self.register(
+            QuotexMarketDataProvider(
+                code="quotex_live",
+                name="Quotex Live Feed",
+                category_scope="MULTI",
+                market_type="LIVE",
+            )
+        )
+        self.register(
+            QuotexMarketDataProvider(
+                code="quotex_otc",
+                name="Quotex Authorized OTC Feed",
+                category_scope="OTC",
+                market_type="OTC",
             )
         )
 

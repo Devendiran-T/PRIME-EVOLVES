@@ -32,6 +32,7 @@ export function useTerminalAssets(params: {
     queryKey: ["terminal-assets", params],
     queryFn: () => marketService.listAssets(params),
     staleTime: 15000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -41,6 +42,7 @@ export function useTerminalAssetDetail(assetId: number | null) {
     queryFn: () => marketService.getAssetDetail(assetId!),
     enabled: assetId !== null && assetId > 0,
     staleTime: 15000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -106,7 +108,9 @@ export function useAssetQuote(
     queryKey: ["asset-quote", assetId, marketType],
     queryFn: () => marketService.getAssetQuote(assetId!, marketType),
     enabled: assetId !== null && assetId > 0,
+    staleTime: 3000,
     refetchInterval: 5000,
+    refetchOnWindowFocus: false,
     retry: false,
   });
 }
@@ -118,9 +122,12 @@ export function useAssetCandles(
 ) {
   return useQuery({
     queryKey: ["asset-candles", assetId, timeframe, marketType],
-    queryFn: () => marketService.getAssetCandles(assetId!, timeframe, marketType, 120),
+    queryFn: () =>
+      marketService.getAssetCandles(assetId!, timeframe, marketType, 120),
     enabled: assetId !== null && assetId > 0,
+    staleTime: 10000,
     refetchInterval: 15000,
+    refetchOnWindowFocus: false,
     retry: false,
   });
 }

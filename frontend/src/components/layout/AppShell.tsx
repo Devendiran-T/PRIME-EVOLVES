@@ -17,7 +17,7 @@ export function AppShell() {
       {/* Desktop Collapsible Sidebar */}
       <aside
         aria-label="Primary sidebar"
-        className={`hidden shrink-0 border-r border-borderSubtle bg-obsidianSecondary transition-all duration-200 lg:flex lg:flex-col ${
+        className={`hidden shrink-0 border-r border-borderSubtle bg-obsidianSecondary transition-[width] duration-300 ease-out lg:flex lg:flex-col ${
           sidebarCollapsed ? "w-[72px]" : "w-64"
         }`}
       >

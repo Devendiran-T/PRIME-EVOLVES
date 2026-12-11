@@ -420,6 +420,7 @@ export function HistoryPage() {
                     <th className="py-2 pr-3">Mode</th>
                     <th className="py-2 pr-3">Dir</th>
                     <th className="py-2 pr-3 text-right">Amount</th>
+                    <th className="py-2 pr-3 text-right">Return</th>
                     <th className="py-2 pr-3 text-right">P&amp;L</th>
                     <th className="py-2 pr-3">Status</th>
                     <th className="py-2 text-right">Action</th>
@@ -449,6 +450,11 @@ export function HistoryPage() {
                       </td>
                       <td className="py-2.5 pr-3 text-right font-mono text-white">
                         ${Number(t.amount).toFixed(2)}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right font-mono text-white">
+                        {t.total_return === null
+                          ? "Pending"
+                          : `$${Number(t.total_return).toFixed(2)}`}
                       </td>
                       <td
                         className={`py-2.5 pr-3 text-right font-mono ${

@@ -30,6 +30,7 @@ interface TerminalHeaderProps {
 
 export function TerminalHeader({
   selectedAsset = null,
+  onOpenPairSelector,
   hideAssetTabs = false,
 }: TerminalHeaderProps) {
   const navigate = useNavigate();
@@ -91,7 +92,11 @@ export function TerminalHeader({
               return (
                 <div
                   key={`${tab.assetId}-${tab.marketType}`}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#292929] bg-[#151515] px-2.5 py-1 text-xs"
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs transition-all duration-150 ${
+                    isActive
+                      ? "border-gold/55 bg-gold/15 text-white shadow-[0_0_14px_rgba(214,169,79,0.2)]"
+                      : "border-[#292929] bg-[#151515] text-zinc-300 hover:border-gold/30 hover:text-white"
+                  }`}
                 >
                   <button
                     type="button"
@@ -124,6 +129,17 @@ export function TerminalHeader({
                 </div>
               );
             })}
+            {onOpenPairSelector && (
+              <button
+                type="button"
+                onClick={onOpenPairSelector}
+                aria-label="Add asset tab"
+                title="Add asset"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-[#292929] bg-[#151515] text-zinc-300 transition hover:border-gold/50 hover:text-champagne"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         )}
       </div>

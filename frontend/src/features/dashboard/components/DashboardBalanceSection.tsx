@@ -1,6 +1,8 @@
 import { Eye, EyeOff, Lock, ReceiptText, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { AnimatedNumber } from "../../../components/animations/AnimatedNumber";
+import { TiltCard3D } from "../../../components/animations/TiltCard3D";
 import { Card } from "../../../components/common/Card";
 import { ErrorBanner } from "../../../components/common/ErrorBanner";
 import { PrimaryButton } from "../../../components/common/PrimaryButton";
@@ -71,18 +73,28 @@ export function DashboardBalanceSection({
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-textSecondary">
-                Demo Balance · {balance?.account_number}
-              </p>
-              <p className="mt-1 font-mono text-3xl font-bold tracking-tight text-white">
-                {hideBalance ? "••••••" : formatMoney(balance?.total_balance)}{" "}
-                <span className="text-sm font-semibold text-champagne">
-                  {currency}
-                </span>
-              </p>
-            </div>
+          <TiltCard3D maxTilt={3} className="rounded-xl p-4">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-textSecondary">
+                  Demo Balance · {balance?.account_number}
+                </p>
+                <p className="mt-1 font-mono text-3xl font-bold tracking-tight text-white">
+                  {hideBalance ? (
+                    "••••••"
+                  ) : Number.isFinite(Number(balance?.total_balance)) ? (
+                    <AnimatedNumber
+                      value={Number(balance?.total_balance)}
+                      formatter={(v) => formatMoney(String(v))}
+                    />
+                  ) : (
+                    formatMoney(balance?.total_balance)
+                  )}{" "}
+                  <span className="text-sm font-semibold text-champagne">
+                    {currency}
+                  </span>
+                </p>
+              </div>
 
             <div className="flex items-center rounded-xl border border-borderSubtle bg-obsidian p-1 text-xs">
               <span className="rounded-lg bg-gold/20 px-3 py-1 font-semibold text-champagne">
@@ -98,7 +110,8 @@ export function DashboardBalanceSection({
                 <span>Live Account</span>
               </button>
             </div>
-          </div>
+            </div>
+          </TiltCard3D>
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-borderSubtle bg-obsidianPanel p-3">

@@ -21,8 +21,8 @@ export const AssetListItem = memo(function AssetListItem({
     <div
       className={`group flex items-center justify-between rounded-xl border px-2.5 py-2 text-xs transition-all duration-200 ${
         isSelected
-          ? "border-gold/60 bg-gold/10 shadow-[inset_2px_0_0_#D6A94F]"
-          : "border-transparent bg-[#151515]/70 hover:border-[#292929] hover:bg-[#151515]"
+          ? "border-gold/60 bg-gold/10 shadow-[inset_2px_0_0_#D6A94F,0_0_16px_rgba(214,169,79,0.12)]"
+          : "border-transparent bg-[#151515]/70 hover:-translate-y-[1px] hover:border-gold/30 hover:bg-[#151515]"
       }`}
     >
       <button
@@ -71,11 +71,11 @@ export const AssetListItem = memo(function AssetListItem({
             ? `Remove ${asset.symbol} from favorites`
             : `Add ${asset.symbol} to favorites`
         }
-        className="ml-2 shrink-0 rounded p-1 text-slate-500 hover:bg-surface hover:text-amber-400"
+        className="ml-2 shrink-0 rounded p-1 text-slate-500 transition-transform duration-150 hover:bg-surface hover:text-amber-400 active:scale-125"
       >
         <Star
-          className={`h-3.5 w-3.5 ${
-            isFavorite ? "fill-amber-400 text-amber-400" : ""
+          className={`h-3.5 w-3.5 transition-transform duration-150 ${
+            isFavorite ? "scale-110 fill-amber-400 text-amber-400" : ""
           }`}
         />
       </button>

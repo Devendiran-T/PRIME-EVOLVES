@@ -19,6 +19,7 @@ from app.integrations.execution.base import (
     NormalizedExecutionResponse,
 )
 from app.integrations.execution.paper_adapter import SandboxPaperExecutionAdapter
+from app.integrations.quotex.execution_adapter import QuotexExecutionAdapter
 from app.integrations.market_data.base_provider import (
     StandardizedCandle,
     StandardizedQuote,
@@ -55,10 +56,15 @@ from app.schemas.provider_integration import (
 from app.services.market_data.market_data_service import quality_monitor
 
 _paper_adapter = SandboxPaperExecutionAdapter()
+_quotex_adapter = QuotexExecutionAdapter()
 
 
 def get_paper_execution_adapter() -> SandboxPaperExecutionAdapter:
     return _paper_adapter
+
+
+def get_quotex_execution_adapter() -> QuotexExecutionAdapter:
+    return _quotex_adapter
 
 
 class QuoteValidationService:
@@ -538,7 +544,11 @@ class OrderRoutingService:
             new_status="PENDING_PROVIDER",
         )
 
-        adapter = get_paper_execution_adapter()
+        adapter = (
+            get_quotex_execution_adapter()
+            if mapping.provider.code.startswith("quotex")
+            else get_paper_execution_adapter()
+        )
         resp: NormalizedExecutionResponse = await adapter.submit_order(
             NormalizedExecutionRequest(
                 provider_symbol=mapping.provider_symbol,
@@ -605,7 +615,12 @@ class OrderRoutingService:
         if not row.provider_order_id:
             raise ValidationException("Order has no provider reference to cancel.")
 
-        adapter = get_paper_execution_adapter()
+        provider_obj = self.db.get(MarketProvider, row.provider_id)
+        adapter = (
+            get_quotex_execution_adapter()
+            if provider_obj is not None and provider_obj.code.startswith("quotex")
+            else get_paper_execution_adapter()
+        )
         resp = await adapter.cancel_order(row.provider_order_id)
         if resp.status != "CANCELLED":
             raise ValidationException(resp.error_message or "Unable to cancel paper order.")

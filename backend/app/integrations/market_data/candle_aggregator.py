@@ -7,11 +7,14 @@ from app.integrations.market_data.base_provider import StandardizedCandle, ensur
 
 TIMEFRAME_SECONDS: dict[str, int] = {
     "5s": 5,
+    "10s": 10,
     "15s": 15,
     "30s": 30,
     "1m": 60,
     "2m": 120,
+    "3m": 180,
     "5m": 300,
+    "10m": 600,
     "15m": 900,
     "30m": 1800,
     "1h": 3600,
@@ -22,11 +25,14 @@ TIMEFRAME_SECONDS: dict[str, int] = {
 
 TIMEFRAME_CATALOG: list[dict[str, object]] = [
     {"id": "5s", "label": "5s", "seconds": 5, "requires_subminute_feed": True},
+    {"id": "10s", "label": "10s", "seconds": 10, "requires_subminute_feed": True},
     {"id": "15s", "label": "15s", "seconds": 15, "requires_subminute_feed": True},
     {"id": "30s", "label": "30s", "seconds": 30, "requires_subminute_feed": True},
     {"id": "1m", "label": "1m", "seconds": 60, "requires_subminute_feed": False},
     {"id": "2m", "label": "2m", "seconds": 120, "requires_subminute_feed": False},
+    {"id": "3m", "label": "3m", "seconds": 180, "requires_subminute_feed": False},
     {"id": "5m", "label": "5m", "seconds": 300, "requires_subminute_feed": False},
+    {"id": "10m", "label": "10m", "seconds": 600, "requires_subminute_feed": False},
     {"id": "15m", "label": "15m", "seconds": 900, "requires_subminute_feed": False},
     {"id": "30m", "label": "30m", "seconds": 1800, "requires_subminute_feed": False},
     {"id": "1h", "label": "1h", "seconds": 3600, "requires_subminute_feed": False},

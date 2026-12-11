@@ -1,9 +1,34 @@
 # Environment files
 .env
-.env.local
-.env.*.local
-frontend/.env
+.env.*
 backend/.env
+backend/session.json
+session.json
+quotex_session/
+.env
+.env.*
+backend/.env
+backend/session.json
+session.json
+quotex_session/.local
+.env
+.env.*
+backend/.env
+backend/session.json
+session.json
+quotex_session/.*.local
+frontend/.env
+.env.*
+backend/.env
+backend/session.json
+session.json
+quotex_session/
+backend/.env
+.env.*
+backend/.env
+backend/session.json
+session.json
+quotex_session/
 
 # Python
 __pycache__/

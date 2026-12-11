@@ -1,10 +1,12 @@
+import { Suspense, lazy, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Lock, ShieldCheck, Sparkles } from "lucide-react";
-import type { ReactNode } from "react";
 import { BRAND_CONFIG } from "../../constants/brand";
 import { BrandLogo } from "../common/BrandLogo";
 import { Card } from "../common/Card";
 import { PublicHeader } from "./PublicHeader";
+
+const ThreeMorphScene = lazy(() => import("../animations/ThreeMorphScene"));
 
 interface AuthLayoutProps {
   title: string;
@@ -48,6 +50,12 @@ export function AuthLayout({
                 aria-hidden="true"
                 className="pointer-events-none absolute -bottom-20 -left-16 h-56 w-56 rounded-full bg-[#20C997]/10 blur-3xl"
               />
+              <Suspense fallback={null}>
+                <ThreeMorphScene
+                  intensity="auth"
+                  className="absolute inset-0 z-0 opacity-45"
+                />
+              </Suspense>
 
               <div className="relative space-y-5">
                 <BrandLogo />

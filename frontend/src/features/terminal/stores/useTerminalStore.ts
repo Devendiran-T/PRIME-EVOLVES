@@ -12,7 +12,7 @@ import type {
 const CHART_PREFS_STORAGE_KEY = "pe_chart_prefs";
 
 const DEFAULT_CHART_PREFS: ChartAppearancePreferences = {
-  displayTimezone: "UTC",
+  displayTimezone: "Asia/Kolkata",
   showGrid: true,
   showPriceScale: true,
   showTimeScale: true,
@@ -126,6 +126,7 @@ interface TerminalUIState {
   // Trading control panel
   panelAccountMode: "DEMO" | "REAL";
   expirySeconds: number;
+  expiryMode: "duration" | "clock";
   tradeAmount: string;
   investmentMode: "amount" | "percentage";
   confirmBeforeTrade: boolean;
@@ -176,6 +177,7 @@ interface TerminalUIState {
 
   setPanelAccountMode: (mode: "DEMO" | "REAL") => void;
   setExpirySeconds: (sec: number) => void;
+  setExpiryMode: (mode: "duration" | "clock") => void;
   setTradeAmount: (amount: string) => void;
   setInvestmentMode: (mode: "amount" | "percentage") => void;
   setConfirmBeforeTrade: (confirm: boolean) => void;
@@ -218,6 +220,7 @@ export const useTerminalStore = create<TerminalUIState>((set) => ({
 
   panelAccountMode: "DEMO",
   expirySeconds: 60,
+  expiryMode: "duration",
   tradeAmount: "1",
   investmentMode: "amount" as "amount" | "percentage",
   confirmBeforeTrade: false,
@@ -430,6 +433,7 @@ export const useTerminalStore = create<TerminalUIState>((set) => ({
 
   setPanelAccountMode: (panelAccountMode) => set({ panelAccountMode }),
   setExpirySeconds: (expirySeconds) => set({ expirySeconds }),
+  setExpiryMode: (expiryMode) => set({ expiryMode }),
   setTradeAmount: (tradeAmount) => set({ tradeAmount }),
   setInvestmentMode: (investmentMode) => set({ investmentMode }),
   setConfirmBeforeTrade: (confirmBeforeTrade) => set({ confirmBeforeTrade }),

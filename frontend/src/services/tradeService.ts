@@ -121,7 +121,17 @@ export interface PlaceTradePayload {
   direction: "CALL" | "PUT";
   amount: string;
   expiry_seconds: number;
+  expiry_mode?: "DURATION" | "CLOCK";
+  client_request_timestamp?: string;
   idempotency_key: string;
+}
+
+export interface TradingClockResponse {
+  server_time: string;
+  window: "WINDOW_A" | "WINDOW_B";
+  expiry_timestamp: string;
+  seconds_remaining_in_window: number;
+  next_window_at: string;
 }
 
 export interface TradingConfigResponse {
@@ -254,6 +264,11 @@ export const tradeService = {
       `/trading/assets/${assetId}/payout`,
       { params }
     );
+    return data;
+  },
+
+  async getTradingClock(): Promise<TradingClockResponse> {
+    const { data } = await apiClient.get<TradingClockResponse>("/trading/clock");
     return data;
   },
 

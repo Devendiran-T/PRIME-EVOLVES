@@ -247,6 +247,35 @@ export const adminService = {
     return data;
   },
 
+  async getTradingLatency(limit = 20): Promise<{
+    sample_count: number;
+    avg_total_ms: number;
+    p50_total_ms: number;
+    p95_total_ms: number;
+    avg_validation_ms: number;
+    avg_provider_ms: number;
+    avg_db_ms: number;
+    avg_ack_ms: number;
+    recent_traces: Array<{
+      public_trade_id: string;
+      symbol: string;
+      market_type: string;
+      direction: string;
+      expiry_mode: string;
+      validation_ms: number;
+      provider_ms: number;
+      db_ms: number;
+      ack_ms: number;
+      total_ms: number;
+      recorded_at: string;
+    }>;
+  }> {
+    const { data } = await apiClient.get(`/admin/trading/latency`, {
+      params: { limit },
+    });
+    return data;
+  },
+
   async updateUserStatus(
     userId: number,
     status: "ACTIVE" | "SUSPENDED",

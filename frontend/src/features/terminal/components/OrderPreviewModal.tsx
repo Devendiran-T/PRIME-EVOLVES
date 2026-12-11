@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle, ArrowDown, ArrowUp, Lock, ShieldCheck, X } from "lucide-react";
 import { useEffect } from "react";
 import { StatusBadge } from "../../../components/common/StatusBadge";
@@ -48,6 +49,8 @@ export function OrderPreviewModal({
   onConfirmDemo,
   onCancel,
 }: OrderPreviewModalProps) {
+  const prefersReducedMotion = useReducedMotion();
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -94,7 +97,12 @@ export function OrderPreviewModal({
       aria-modal="true"
       aria-label="Order Preview and Confirmation"
     >
-      <div className="w-full max-w-md rounded-2xl border border-[#292929] bg-[#101010] shadow-2xl">
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.18, ease: "easeOut" }}
+        className="w-full max-w-md rounded-2xl border border-gold/30 bg-[#101010] shadow-[0_24px_64px_rgba(0,0,0,0.85)]"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#242424] px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -260,7 +268,7 @@ export function OrderPreviewModal({
             </button>
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

@@ -40,6 +40,7 @@ export function TradingPanel({
     setPanelAccountMode,
     expirySeconds,
     setExpirySeconds,
+    expiryMode,
     tradeAmount,
     setTradeAmount,
     investmentMode,
@@ -153,6 +154,8 @@ export function TradingPanel({
   const isRealModeSelected = panelAccountMode === "REAL";
   const isSubmitting =
     tradeState === "validating" || tradeState === "submitting";
+  const submitLockRef = useRef(false);
+  const [lastClickLatencyMs, setLastClickLatencyMs] = useState<number | null>(null);
 
   const latestQuote = quoteQuery.data;
   const quotePriceDisplay =
@@ -218,7 +221,9 @@ export function TradingPanel({
   };
 
   const executeDemoOrder = async (direction: TradeDirection) => {
-    if (!asset || !activeAccount || isSubmitting) return;
+    if (!asset || !activeAccount || isSubmitting || submitLockRef.current) return;
+    submitLockRef.current = true;
+    const clickStartMs = performance.now();
     const numericAmount = Number(tradeAmount);
     const idempotencyKey = activeIdempotencyKey ?? makeIdempotencyKey();
     setActiveIdempotencyKey(idempotencyKey);
@@ -226,6 +231,8 @@ export function TradingPanel({
     setTradeInteraction("submitting", `Submitting ${direction} order...`, direction);
     try {
       let tradeRecord;
+      const clientRequestTimestamp =
+        expiryMode === "clock" ? new Date().toISOString() : undefined;
       if (typeof tradeService.submitDemoOrder === "function" && !(tradeService.placeTrade as { mock?: unknown }).mock) {
         const handoff = await tradeService.submitDemoOrder({
           account_id: activeAccount.id,
@@ -233,7 +240,13 @@ export function TradingPanel({
           market_type: asset.market_type,
           direction,
           amount: numericAmount.toFixed(2),
-          expiry_seconds: expirySeconds,
+          expiry_seconds: expiryMode === "clock" ? 60 : expirySeconds,
+          ...(expiryMode === "clock"
+            ? {
+                expiry_mode: "CLOCK" as const,
+                client_request_timestamp: clientRequestTimestamp,
+              }
+            : {}),
           idempotency_key: idempotencyKey,
         });
         tradeRecord = handoff.trade;
@@ -244,11 +257,19 @@ export function TradingPanel({
           market_type: asset.market_type,
           direction,
           amount: numericAmount.toFixed(2),
-          expiry_seconds: expirySeconds,
+          expiry_seconds: expiryMode === "clock" ? 60 : expirySeconds,
+          ...(expiryMode === "clock"
+            ? {
+                expiry_mode: "CLOCK" as const,
+                client_request_timestamp: clientRequestTimestamp,
+              }
+            : {}),
           idempotency_key: idempotencyKey,
         });
       }
 
+      const roundTripMs = Math.round(performance.now() - clickStartMs);
+      setLastClickLatencyMs(roundTripMs);
       setPreviewOpen(false);
       setActiveIdempotencyKey(null);
       setTradeInteraction(
@@ -256,13 +277,18 @@ export function TradingPanel({
         `${tradeRecord.direction} ${asset.symbol} accepted @ ${tradeRecord.entry_price} (${tradeRecord.public_trade_id}).`
       );
 
-      const updatedAcc = await accountService.getActiveAccount();
-      setActiveAccount(updatedAcc);
-      queryClient.invalidateQueries({ queryKey: ["open-trades"] });
-      queryClient.invalidateQueries({ queryKey: ["trade-history"] });
+      // Background refresh: never block the UI acceptance feedback on a sequential HTTP call
+      void accountService
+        .getActiveAccount()
+        .then((updatedAcc) => setActiveAccount(updatedAcc))
+        .catch(() => {});
+      void queryClient.invalidateQueries({ queryKey: ["open-trades"] });
+      void queryClient.invalidateQueries({ queryKey: ["trade-history"] });
     } catch (err) {
       setPreviewError(extractApiErrorMessage(err));
       setTradeInteraction("rejected", extractApiErrorMessage(err));
+    } finally {
+      submitLockRef.current = false;
     }
   };
 
@@ -329,7 +355,7 @@ export function TradingPanel({
   }, [setTradeAmount]);
 
   const handleDirectionClick = async (direction: TradeDirection) => {
-    if (isSubmitting) return;
+    if (isSubmitting || submitLockRef.current) return;
 
     if (isRealModeSelected) {
       setPreviewData(null);
@@ -535,7 +561,12 @@ export function TradingPanel({
                 : "border-[#292929] bg-[#0B0B0B] text-zinc-300"
             }`}
           >
-            {tradeFeedback}
+            <span>{tradeFeedback}</span>
+            {tradeState === "accepted" && lastClickLatencyMs !== null && (
+              <span className="mt-1 block font-mono text-[10px] text-emerald-400/80">
+                Execution latency: {lastClickLatencyMs} ms
+              </span>
+            )}
           </div>
         )}
 
@@ -576,8 +607,11 @@ export function TradingPanel({
           ) : (
             <div className="mt-2 max-h-32 space-y-1.5 overflow-y-auto">
               {openTrades.slice(0, 5).map((t) => {
+                const normalizedExpiry = /([zZ]|[+-]\d{2}:?\d{2})$/.test(t.expiry_timestamp)
+                  ? t.expiry_timestamp
+                  : `${t.expiry_timestamp}Z`;
                 const remSec = t.expiry_timestamp
-                  ? Math.max(0, Math.ceil((Date.parse(t.expiry_timestamp) - nowMs) / 1000))
+                  ? Math.max(0, Math.ceil((Date.parse(normalizedExpiry) - nowMs) / 1000))
                   : null;
                 const mm = remSec !== null ? String(Math.floor(remSec / 60)).padStart(2, "0") : "00";
                 const ss = remSec !== null ? String(remSec % 60).padStart(2, "0") : "00";

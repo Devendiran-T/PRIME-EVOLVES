@@ -22,9 +22,17 @@ export function PutButton({
       disabled={disabled || loading}
       onClick={onClick}
       aria-label="PUT / Lower"
-      whileHover={prefersReducedMotion || disabled || loading ? undefined : { scale: 1.01 }}
-      whileTap={prefersReducedMotion || disabled || loading ? undefined : { scale: 0.98 }}
-      className={`flex w-full items-center justify-center gap-2 rounded-xl bg-[#E5604F] font-bold uppercase tracking-wider text-white shadow-[0_0_20px_rgba(229,96,79,0.2)] transition-all duration-200 hover:bg-[#ed6f5f] hover:shadow-[0_0_28px_rgba(229,96,79,0.38)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A24B] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none ${
+      whileHover={
+        prefersReducedMotion || disabled || loading
+          ? undefined
+          : { y: -1, scale: 1.015 }
+      }
+      whileTap={
+        prefersReducedMotion || disabled || loading
+          ? undefined
+          : { y: 2, scale: 0.975 }
+      }
+      className={`pe-put-glow flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#EE6A58] to-[#D64B3A] font-bold uppercase tracking-wider text-white transition-all duration-150 hover:from-[#F67765] hover:to-[#E25645] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A24B] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none ${
         compact ? "min-h-[44px] px-3 py-2.5 text-xs" : "min-h-[48px] px-4 py-3.5 text-sm"
       }`}
     >

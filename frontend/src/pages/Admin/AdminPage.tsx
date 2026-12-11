@@ -26,6 +26,13 @@ export function AdminPage() {
     retry: false,
   });
 
+  const latencyQuery = useQuery({
+    queryKey: ["admin-trading-latency"],
+    queryFn: () => adminService.getTradingLatency(15),
+    retry: false,
+    refetchInterval: 15000,
+  });
+
   const ops = opsQuery.data;
 
   const kpiCards = ops
@@ -146,6 +153,43 @@ export function AdminPage() {
       )}
 
       <MarketCatalogPreview />
+
+      {latencyQuery.data && (
+        <div className="rounded-xl border border-gold/25 bg-panel p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-champagne" />
+              <h2 className="text-sm font-semibold text-white">
+                Trade Entry Latency Telemetry
+              </h2>
+            </div>
+            <StatusBadge
+              label={`${latencyQuery.data.sample_count} TRACES`}
+              variant="gold"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-6">
+            {[
+              { label: "Avg Total", val: `${latencyQuery.data.avg_total_ms.toFixed(1)} ms` },
+              { label: "P50 Total", val: `${latencyQuery.data.p50_total_ms.toFixed(1)} ms` },
+              { label: "P95 Total", val: `${latencyQuery.data.p95_total_ms.toFixed(1)} ms` },
+              { label: "Validation", val: `${latencyQuery.data.avg_validation_ms.toFixed(1)} ms` },
+              { label: "Provider", val: `${latencyQuery.data.avg_provider_ms.toFixed(1)} ms` },
+              { label: "DB + Ack", val: `${(latencyQuery.data.avg_db_ms + latencyQuery.data.avg_ack_ms).toFixed(1)} ms` },
+            ].map((m) => (
+              <div
+                key={m.label}
+                className="rounded-lg border border-border/70 bg-background/60 p-2.5"
+              >
+                <p className="text-[10px] text-textSecondary">{m.label}</p>
+                <p className="mt-1 font-mono text-xs font-bold text-champagne">
+                  {m.val}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -20,6 +20,7 @@ interface AssetSidebarProps {
 export function AssetSidebar({ onAssetSelect }: AssetSidebarProps) {
   const {
     selectedAssetId,
+    recentAssets,
     searchQuery,
     selectedCategoryCode,
     marketFilter,
@@ -36,7 +37,9 @@ export function AssetSidebar({ onAssetSelect }: AssetSidebarProps) {
   const categoriesQuery = useTerminalCategories();
   const assetsQuery = useTerminalAssets({
     category:
-      selectedCategoryCode !== "ALL" && selectedCategoryCode !== "FAVORITES"
+      selectedCategoryCode !== "ALL" &&
+      selectedCategoryCode !== "FAVORITES" &&
+      selectedCategoryCode !== "RECENT"
         ? selectedCategoryCode
         : undefined,
     market_type: marketFilter !== "ALL" ? marketFilter : undefined,
@@ -49,8 +52,14 @@ export function AssetSidebar({ onAssetSelect }: AssetSidebarProps) {
     if (selectedCategoryCode === "FAVORITES") {
       return items.filter((a) => favoriteIds.includes(a.id));
     }
+    if (selectedCategoryCode === "RECENT") {
+      const orderMap = new Map(recentAssets.map((r, idx) => [r.assetId, idx]));
+      return items
+        .filter((a) => orderMap.has(a.id))
+        .sort((a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0));
+    }
     return items;
-  }, [assetsQuery.data, selectedCategoryCode, favoriteIds]);
+  }, [assetsQuery.data, selectedCategoryCode, favoriteIds, recentAssets]);
 
   const handleSelect = (asset: Asset) => {
     onAssetSelect(asset);

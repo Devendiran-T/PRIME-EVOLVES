@@ -1,5 +1,6 @@
 """Trade execution, open trades, trade history, and trading configuration endpoints."""
 
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -19,8 +20,10 @@ from app.schemas.trading import (
     TradeListResponse,
     TradeOut,
     TradingAccountOut,
+    TradingClockOut,
     TradingConfigOut,
 )
+from app.services.trading.expiry_service import ExpiryService
 from app.services.trading.order_config_service import OrderConfigurationService
 from app.services.trading.settlement_service import MAX_SETTLEMENT_ATTEMPTS
 from app.services.trading.trade_service import TradeService
@@ -37,6 +40,21 @@ async def create_trade(
     db: Session = Depends(get_db),
 ) -> TradeOut:
     """Submit a fixed-expiry DEMO CALL or PUT trade."""
+    return await TradeService(db).place_trade(
+        current_user,
+        payload,
+        ip_address=request.client.host if request.client else None,
+    )
+
+
+@router.post("/execute", response_model=TradeOut, status_code=status.HTTP_201_CREATED)
+async def execute_trade(
+    payload: CreateTradeRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TradeOut:
+    """Execute a validated trade request and return confirmed execution record."""
     return await TradeService(db).place_trade(
         current_user,
         payload,
@@ -112,6 +130,27 @@ def get_trading_account_info(
 ) -> TradingAccountOut:
     """Return authenticated user's DEMO/REAL trading account status for the terminal."""
     return OrderConfigurationService(db).get_trading_account_summary(current_user)
+
+
+@trading_router.get("/clock", response_model=TradingClockOut)
+def get_trading_clock() -> TradingClockOut:
+    """Return authoritative server UTC clock and active 1m clock-mode entry window."""
+    now = datetime.now(timezone.utc)
+    expiry_ts, window, _effective = ExpiryService.compute_clock_expiry(now)
+    minute_start = now.replace(second=0, microsecond=0)
+    next_window_at = (
+        minute_start + timedelta(seconds=30)
+        if window == "WINDOW_A"
+        else minute_start + timedelta(minutes=1)
+    )
+    seconds_remaining = max(1, int((next_window_at - now).total_seconds()))
+    return TradingClockOut(
+        server_time=now,
+        window="WINDOW_A" if window == "WINDOW_A" else "WINDOW_B",
+        expiry_timestamp=expiry_ts,
+        seconds_remaining_in_window=seconds_remaining,
+        next_window_at=next_window_at,
+    )
 
 
 @trading_router.get("/assets/{asset_id}/config", response_model=AssetTradeConfigOut)

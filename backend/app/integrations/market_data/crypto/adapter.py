@@ -28,6 +28,8 @@ COINBASE_GRANULARITY: dict[str, int] = {
 
 COINBASE_AGGREGATION_SOURCE: dict[str, tuple[str, int]] = {
     "2m": ("1m", 60),
+    "3m": ("1m", 60),
+    "10m": ("5m", 300),
     "30m": ("15m", 900),
     "4h": ("1h", 3600),
     "1w": ("1d", 86400),
@@ -42,6 +44,18 @@ SUPPORTED_CRYPTO_PAIRS: list[tuple[str, str, str, str]] = [
     ("ADA-USD", "ADA/USD", "Cardano / USD", "ADA"),
     ("DOGE-USD", "DOGE/USD", "Dogecoin / USD", "DOGE"),
 ]
+
+
+def _normalize_coinbase_symbol(symbol: str) -> str:
+    """Normalize symbols like 'BTC/USD' or 'BTCUSD' to Coinbase product ID 'BTC-USD'."""
+    cleaned = symbol.strip().upper().replace("/", "-")
+    if "-" in cleaned:
+        return cleaned
+    for quote in ("USDT", "USDC", "USD", "EUR", "GBP"):
+        if cleaned.endswith(quote) and len(cleaned) > len(quote):
+            base = cleaned[: -len(quote)]
+            return f"{base}-{quote}"
+    return cleaned
 
 
 class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
@@ -102,7 +116,9 @@ class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
                 supported_timeframes=[
                     "1m",
                     "2m",
+                    "3m",
                     "5m",
+                    "10m",
                     "15m",
                     "30m",
                     "1h",
@@ -115,7 +131,8 @@ class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
         ]
 
     async def get_quote(self, provider_symbol: str) -> StandardizedQuote | None:
-        url = f"{self.BASE_URL}/products/{provider_symbol}/ticker"
+        normalized_symbol = _normalize_coinbase_symbol(provider_symbol)
+        url = f"{self.BASE_URL}/products/{normalized_symbol}/ticker"
         try:
             async with httpx.AsyncClient(timeout=self.timeout_ms / 1000) as client:
                 resp = await client.get(url)
@@ -123,6 +140,11 @@ class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
                     self._rate_limit_errors += 1
                     self._status = "DELAYED"
                     self._error_message = "Provider rate limit reached"
+                    return None
+                if resp.status_code == 404:
+                    self._error_message = (
+                        f"Unsupported symbol '{normalized_symbol}' on Coinbase (HTTP 404)."
+                    )
                     return None
                 if resp.status_code != 200:
                     self._error_message = f"Quote HTTP {resp.status_code}"
@@ -137,7 +159,7 @@ class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
                 self._last_update_at = datetime.now(timezone.utc)
                 self._error_message = None
                 return StandardizedQuote(
-                    symbol=provider_symbol.replace("-", "/"),
+                    symbol=normalized_symbol.replace("-", "/"),
                     category="CRYPTO",
                     market_type="LIVE",
                     provider=self.code,
@@ -181,7 +203,8 @@ class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
         if end_time is not None:
             params["end"] = end_time.isoformat()
 
-        url = f"{self.BASE_URL}/products/{provider_symbol}/candles"
+        normalized_symbol = _normalize_coinbase_symbol(provider_symbol)
+        url = f"{self.BASE_URL}/products/{normalized_symbol}/candles"
         try:
             async with httpx.AsyncClient(timeout=self.timeout_ms / 1000) as client:
                 resp = await client.get(url, params=params)
@@ -189,6 +212,11 @@ class CoinbasePublicCryptoProvider(BaseMarketDataProvider):
                     self._rate_limit_errors += 1
                     self._status = "DELAYED"
                     self._error_message = "Provider rate limit reached"
+                    return []
+                if resp.status_code == 404:
+                    self._error_message = (
+                        f"Unsupported symbol '{normalized_symbol}' on Coinbase (HTTP 404)."
+                    )
                     return []
                 if resp.status_code != 200:
                     self._error_message = f"Candles HTTP {resp.status_code}"

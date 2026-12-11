@@ -7,6 +7,7 @@ import {
   History,
   LayoutDashboard,
   LineChart,
+  Radar,
   ReceiptText,
   Settings,
   ShieldCheck,
@@ -22,6 +23,7 @@ const USER_NAV_ITEMS = [
   { to: ROUTES.DASHBOARD, label: "Dashboard", icon: LayoutDashboard },
   { to: ROUTES.TRADE, label: "Trade", icon: CandlestickChart },
   { to: ROUTES.MARKETS, label: "Markets", icon: LineChart },
+  { to: ROUTES.SCANNER, label: "AI Scanner", icon: Radar },
   { to: ROUTES.WATCHLIST, label: "Watchlist", icon: Star },
   { to: ROUTES.HISTORY, label: "Trading History", icon: History },
   { to: ROUTES.WALLET, label: "Wallet", icon: Wallet },
@@ -52,17 +54,27 @@ export function SidebarNav({ collapsed = false, onNavigate }: SidebarNavProps) {
           onClick={onNavigate}
           title={collapsed ? label : undefined}
           className={({ isActive }) =>
-            `group flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition-all duration-150 ${
+            `group relative flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition-all duration-200 ${
               collapsed ? "justify-center px-2" : ""
             } ${
               isActive
-                ? "border border-gold/35 bg-gold/15 text-champagne shadow-[0_0_16px_rgba(214,169,79,0.12)]"
-                : "border border-transparent text-textSecondary hover:bg-obsidianCard hover:text-white"
+                ? "border border-gold/40 bg-gradient-to-r from-gold/20 via-gold/10 to-transparent text-champagne shadow-[0_0_18px_rgba(214,169,79,0.16)]"
+                : "border border-transparent text-textSecondary hover:translate-x-0.5 hover:bg-obsidianCard hover:text-white"
             }`
           }
         >
-          <Icon className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105" />
-          {!collapsed && <span className="truncate">{label}</span>}
+          {({ isActive }) => (
+            <>
+              {isActive && !collapsed && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-gradient-to-b from-champagne to-gold"
+                />
+              )}
+              <Icon className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105" />
+              {!collapsed && <span className="truncate">{label}</span>}
+            </>
+          )}
         </NavLink>
       ))}
       {isAdmin && (

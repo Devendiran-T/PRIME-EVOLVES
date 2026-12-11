@@ -15,7 +15,7 @@ interface IndicatorPanelProps {
   onRemovePersist?: (id: string) => void;
 }
 
-const VOLUME_INDICATOR_IDS = new Set(["vwap", "volume", "obv", "mfi"]);
+const VOLUME_INDICATOR_IDS = new Set(["vwap", "volume", "obv", "mfi", "ad_line"]);
 
 const MULTI_INSTANCE_IDS = new Set(["sma", "ema", "wma"]);
 

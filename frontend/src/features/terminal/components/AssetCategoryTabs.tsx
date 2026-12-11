@@ -1,4 +1,4 @@
-import { Star } from "lucide-react";
+import { Clock, Star } from "lucide-react";
 import type { AssetCategory } from "../../../types/market";
 import type { MarketFilterType } from "../types/terminal";
 
@@ -54,7 +54,7 @@ export function AssetCategoryTabs({
           onClick={() => onSelectCategory("FAVORITES")}
           className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
             selectedCategoryCode === "FAVORITES"
-              ? "bg-accent/20 text-accent ring-1 ring-accent/40"
+              ? "bg-gold/20 text-champagne ring-1 ring-gold/45"
               : "bg-canvas text-slate-400 hover:text-white"
           }`}
         >
@@ -64,10 +64,23 @@ export function AssetCategoryTabs({
 
         <button
           type="button"
+          onClick={() => onSelectCategory("RECENT")}
+          className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+            selectedCategoryCode === "RECENT"
+              ? "bg-gold/20 text-champagne ring-1 ring-gold/45"
+              : "bg-canvas text-slate-400 hover:text-white"
+          }`}
+        >
+          <Clock className="h-3 w-3" />
+          <span>Recent</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => onSelectCategory("ALL")}
           className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
             selectedCategoryCode === "ALL"
-              ? "bg-accent/20 text-accent ring-1 ring-accent/40"
+              ? "bg-gold/20 text-champagne ring-1 ring-gold/45"
               : "bg-canvas text-slate-400 hover:text-white"
           }`}
         >
@@ -81,7 +94,7 @@ export function AssetCategoryTabs({
             onClick={() => onSelectCategory(cat.code)}
             className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
               selectedCategoryCode === cat.code
-                ? "bg-accent/20 text-accent ring-1 ring-accent/40"
+                ? "bg-gold/20 text-champagne ring-1 ring-gold/45"
                 : "bg-canvas text-slate-400 hover:text-white"
             }`}
           >

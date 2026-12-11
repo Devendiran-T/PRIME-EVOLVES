@@ -9,6 +9,7 @@ export const ROUTES = {
   TRADE: "/trade",
   TERMINAL: "/trade",
   MARKETS: "/markets",
+  SCANNER: "/scanner",
   WATCHLIST: "/watchlist",
   HISTORY: "/history",
   WALLET: "/wallet",

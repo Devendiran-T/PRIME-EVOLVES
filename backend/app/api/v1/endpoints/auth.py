@@ -1,6 +1,7 @@
 """Authentication, session management, verification, and recovery endpoints."""
 
 from fastapi import APIRouter, Cookie, Depends, Request, Response, status
+from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -87,6 +88,23 @@ def login(
     """Authenticate user, issue short-lived access token, and set HttpOnly refresh cookie."""
     token_resp, raw_refresh, max_age = service.login(
         payload,
+        ip_address=_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+    _set_refresh_cookie(response, raw_refresh, max_age)
+    return token_resp
+
+
+@router.post("/token", response_model=TokenResponse)
+def oauth2_token(
+    request: Request,
+    response: Response,
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    service: AuthService = Depends(get_auth_service),
+) -> TokenResponse:
+    """OAuth2 password-flow token endpoint for Swagger UI Authorize."""
+    token_resp, raw_refresh, max_age = service.login(
+        LoginRequest(email=form_data.username, password=form_data.password),
         ip_address=_client_ip(request),
         user_agent=request.headers.get("user-agent"),
     )

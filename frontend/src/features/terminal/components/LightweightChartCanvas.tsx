@@ -7,7 +7,7 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import type { CandleItem } from "../../../services/marketService";
 import type { ChartAppearancePreferences, ChartType } from "../types/terminal";
 import { toHeikinAshi, type NumericCandle } from "../utils/heikinAshi";
@@ -21,6 +21,19 @@ export interface HoverCandleReadout {
   close: number;
 }
 
+export interface TradeChartMarker {
+  time: number;
+  direction: "CALL" | "PUT";
+  label: string;
+}
+
+export interface AnalysisPriceOverlay {
+  price: number;
+  color: string;
+  title: string;
+  lineStyle?: "solid" | "dashed" | "dotted";
+}
+
 interface LightweightChartCanvasProps {
   candles: CandleItem[];
   liveCandle?: NumericCandle | null;
@@ -30,11 +43,13 @@ interface LightweightChartCanvasProps {
   resetNonce?: number;
   preferences?: ChartAppearancePreferences;
   overlayResults?: IndicatorCalculationResult[];
+  tradeMarkers?: TradeChartMarker[];
+  analysisOverlays?: AnalysisPriceOverlay[];
   onHoverCandle?: (info: HoverCandleReadout | null) => void;
 }
 
 const DEFAULT_PREFS: ChartAppearancePreferences = {
-  displayTimezone: "UTC",
+  displayTimezone: "Asia/Kolkata",
   showGrid: true,
   showPriceScale: true,
   showTimeScale: true,
@@ -61,7 +76,7 @@ export function formatUnixInTimezone(unixSeconds: number, timezone: string): str
   }
 }
 
-export function LightweightChartCanvas({
+export const LightweightChartCanvas = memo(function LightweightChartCanvas({
   candles,
   liveCandle = null,
   chartType,
@@ -70,6 +85,8 @@ export function LightweightChartCanvas({
   resetNonce = 0,
   preferences = DEFAULT_PREFS,
   overlayResults = [],
+  tradeMarkers = [],
+  analysisOverlays = [],
   onHoverCandle,
 }: LightweightChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -78,6 +95,7 @@ export function LightweightChartCanvas({
     null
   );
   const overlaySeriesRef = useRef<ISeriesApi<"Line">[]>([]);
+  const analysisPriceLinesRef = useRef<ReturnType<ISeriesApi<"Candlestick">["createPriceLine"]>[]>([]);
   const lastCandleTimeRef = useRef<number>(0);
   const onHoverRef = useRef(onHoverCandle);
   onHoverRef.current = onHoverCandle;
@@ -205,6 +223,60 @@ export function LightweightChartCanvas({
   }, [crosshairEnabled, preferences]);
 
   useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    try {
+      const sorted = [...tradeMarkers]
+        .filter((m) => Number.isFinite(m.time))
+        .sort((a, b) => a.time - b.time)
+        .map((m) => ({
+          time: m.time as UTCTimestamp,
+          position: (m.direction === "CALL" ? "belowBar" : "aboveBar") as "belowBar" | "aboveBar",
+          color: m.direction === "CALL" ? "#20C997" : "#F05D5E",
+          shape: (m.direction === "CALL" ? "arrowUp" : "arrowDown") as "arrowUp" | "arrowDown",
+          text: m.label,
+        }));
+      series.setMarkers(sorted);
+    } catch {
+      // ignore in headless/mocked chart instances
+    }
+  }, [tradeMarkers, chartType, numericCandles]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    for (const line of analysisPriceLinesRef.current) {
+      try {
+        series.removePriceLine(line);
+      } catch {
+        // ignore
+      }
+    }
+    analysisPriceLinesRef.current = [];
+    for (const ov of analysisOverlays) {
+      if (!Number.isFinite(ov.price)) continue;
+      try {
+        const pl = series.createPriceLine({
+          price: ov.price,
+          color: ov.color,
+          lineWidth: 1,
+          lineStyle:
+            ov.lineStyle === "dotted"
+              ? LineStyle.Dotted
+              : ov.lineStyle === "solid"
+              ? LineStyle.Solid
+              : LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: ov.title,
+        });
+        analysisPriceLinesRef.current.push(pl);
+      } catch {
+        // ignore in headless/mocked chart instances
+      }
+    }
+  }, [analysisOverlays, chartType, numericCandles]);
+
+  useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
 
@@ -322,6 +394,60 @@ export function LightweightChartCanvas({
 
   // Render overlay indicator series
   useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    try {
+      const sorted = [...tradeMarkers]
+        .filter((m) => Number.isFinite(m.time))
+        .sort((a, b) => a.time - b.time)
+        .map((m) => ({
+          time: m.time as UTCTimestamp,
+          position: (m.direction === "CALL" ? "belowBar" : "aboveBar") as "belowBar" | "aboveBar",
+          color: m.direction === "CALL" ? "#20C997" : "#F05D5E",
+          shape: (m.direction === "CALL" ? "arrowUp" : "arrowDown") as "arrowUp" | "arrowDown",
+          text: m.label,
+        }));
+      series.setMarkers(sorted);
+    } catch {
+      // ignore in headless/mocked chart instances
+    }
+  }, [tradeMarkers, chartType, numericCandles]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    for (const line of analysisPriceLinesRef.current) {
+      try {
+        series.removePriceLine(line);
+      } catch {
+        // ignore
+      }
+    }
+    analysisPriceLinesRef.current = [];
+    for (const ov of analysisOverlays) {
+      if (!Number.isFinite(ov.price)) continue;
+      try {
+        const pl = series.createPriceLine({
+          price: ov.price,
+          color: ov.color,
+          lineWidth: 1,
+          lineStyle:
+            ov.lineStyle === "dotted"
+              ? LineStyle.Dotted
+              : ov.lineStyle === "solid"
+              ? LineStyle.Solid
+              : LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: ov.title,
+        });
+        analysisPriceLinesRef.current.push(pl);
+      } catch {
+        // ignore in headless/mocked chart instances
+      }
+    }
+  }, [analysisOverlays, chartType, numericCandles]);
+
+  useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
 
@@ -356,11 +482,99 @@ export function LightweightChartCanvas({
   }, [overlayResults]);
 
   useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    try {
+      const sorted = [...tradeMarkers]
+        .filter((m) => Number.isFinite(m.time))
+        .sort((a, b) => a.time - b.time)
+        .map((m) => ({
+          time: m.time as UTCTimestamp,
+          position: (m.direction === "CALL" ? "belowBar" : "aboveBar") as "belowBar" | "aboveBar",
+          color: m.direction === "CALL" ? "#20C997" : "#F05D5E",
+          shape: (m.direction === "CALL" ? "arrowUp" : "arrowDown") as "arrowUp" | "arrowDown",
+          text: m.label,
+        }));
+      series.setMarkers(sorted);
+    } catch {
+      // ignore in headless/mocked chart instances
+    }
+  }, [tradeMarkers, chartType, numericCandles]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    for (const line of analysisPriceLinesRef.current) {
+      try {
+        series.removePriceLine(line);
+      } catch {
+        // ignore
+      }
+    }
+    analysisPriceLinesRef.current = [];
+    for (const ov of analysisOverlays) {
+      if (!Number.isFinite(ov.price)) continue;
+      try {
+        const pl = series.createPriceLine({
+          price: ov.price,
+          color: ov.color,
+          lineWidth: 1,
+          lineStyle:
+            ov.lineStyle === "dotted"
+              ? LineStyle.Dotted
+              : ov.lineStyle === "solid"
+              ? LineStyle.Solid
+              : LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: ov.title,
+        });
+        analysisPriceLinesRef.current.push(pl);
+      } catch {
+        // ignore in headless/mocked chart instances
+      }
+    }
+  }, [analysisOverlays, chartType, numericCandles]);
+
+  useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     const barSpacing = Math.max(3, Math.round((zoomLevel / 100) * 8));
     chart.timeScale().applyOptions({ barSpacing });
   }, [zoomLevel]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    for (const line of analysisPriceLinesRef.current) {
+      try {
+        series.removePriceLine(line);
+      } catch {
+        // ignore
+      }
+    }
+    analysisPriceLinesRef.current = [];
+    for (const ov of analysisOverlays) {
+      if (!Number.isFinite(ov.price)) continue;
+      try {
+        const pl = series.createPriceLine({
+          price: ov.price,
+          color: ov.color,
+          lineWidth: 1,
+          lineStyle:
+            ov.lineStyle === "dotted"
+              ? LineStyle.Dotted
+              : ov.lineStyle === "solid"
+              ? LineStyle.Solid
+              : LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: ov.title,
+        });
+        analysisPriceLinesRef.current.push(pl);
+      } catch {
+        // ignore in headless/mocked chart instances
+      }
+    }
+  }, [analysisOverlays, chartType, numericCandles]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -375,4 +589,4 @@ export function LightweightChartCanvas({
       className="h-full min-h-[320px] w-full"
     />
   );
-}
+});

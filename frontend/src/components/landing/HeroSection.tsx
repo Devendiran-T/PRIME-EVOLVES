@@ -1,3 +1,4 @@
+import { Suspense, lazy } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Play } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -6,6 +7,8 @@ import { ROUTES } from "../../constants/routes";
 import { GoldParticles } from "../animations/GoldParticles";
 import { CamelArtwork } from "./CamelArtwork";
 import { TradingChartPreview } from "./TradingChartPreview";
+
+const ThreeMorphScene = lazy(() => import("../animations/ThreeMorphScene"));
 
 export function HeroSection() {
   const prefersReducedMotion = useReducedMotion();
@@ -18,6 +21,12 @@ export function HeroSection() {
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_55%_at_50%_30%,rgba(214,169,79,0.14),transparent_72%)]"
       />
       <GoldParticles />
+      <Suspense fallback={null}>
+        <ThreeMorphScene
+          intensity="hero"
+          className="absolute inset-0 z-0 opacity-60"
+        />
+      </Suspense>
 
       <div className="relative mx-auto max-w-[1440px] px-4 pb-8 pt-6 sm:px-6 lg:px-8 lg:pb-12 lg:pt-10">
         <div className="grid items-center gap-6 lg:grid-cols-12">

@@ -1,5 +1,7 @@
 """Primary trade creation and query orchestration service."""
 
+import asyncio
+import time
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import uuid4
@@ -7,7 +9,7 @@ from uuid import uuid4
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import ForbiddenException, NotFoundException
+from app.core.exceptions import ForbiddenException, NotFoundException, ValidationException
 from app.models.market import Asset
 from app.models.trading import Trade, TradePriceSnapshot
 from app.models.user import User
@@ -16,11 +18,18 @@ from app.schemas.trading import CreateTradeRequest, TradeListResponse, TradeOut
 from app.services.trading.demo_balance_service import DemoBalanceService
 from app.services.trading.entry_price_service import EntryPriceService
 from app.services.trading.expiry_service import ExpiryService
+from app.services.trading.latency_tracker import execution_latency_tracker
 from app.services.trading.trade_notification_service import TradeNotificationService
 from app.services.trading.trade_state_service import TradeStateService
 from app.services.trading.trade_validation_service import TradeValidationService
 from app.services.wallet.wallet_notification_service import WalletNotificationService
 from app.services.wallet.wallet_service import WalletService
+
+
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def _to_trade_out(trade: Trade, asset: Asset | None = None) -> TradeOut:
@@ -44,18 +53,18 @@ def _to_trade_out(trade: Trade, asset: Asset | None = None) -> TradeOut:
         potential_profit=trade.potential_profit,
         expected_return=trade.expected_return,
         entry_price=trade.entry_price,
-        entry_timestamp=trade.entry_timestamp,
+        entry_timestamp=_ensure_utc(trade.entry_timestamp),  # type: ignore[arg-type]
         expiry_duration=trade.expiry_duration,
-        expiry_timestamp=trade.expiry_timestamp,
+        expiry_timestamp=_ensure_utc(trade.expiry_timestamp),  # type: ignore[arg-type]
         settlement_price=trade.settlement_price,
-        settlement_timestamp=trade.settlement_timestamp,
+        settlement_timestamp=_ensure_utc(trade.settlement_timestamp),
         profit_loss=trade.profit_loss,
         total_return=trade.total_return,
         status=trade.status,
         result=trade.result,
         server_time=datetime.now(timezone.utc),
-        created_at=trade.created_at,
-        updated_at=trade.updated_at,
+        created_at=_ensure_utc(trade.created_at),  # type: ignore[arg-type]
+        updated_at=_ensure_utc(trade.updated_at),  # type: ignore[arg-type]
     )
 
 
@@ -79,6 +88,8 @@ class TradeService:
         *,
         ip_address: str | None = None,
     ) -> TradeOut:
+        t_start = time.perf_counter()
+
         # Idempotent replay check
         existing = self.db.scalar(
             select(Trade).where(
@@ -89,18 +100,37 @@ class TradeService:
         if existing is not None:
             if existing.user_id != user.id:
                 raise ForbiddenException("Unauthorized account access.")
+            if (
+                existing.asset_id != payload.asset_id
+                or existing.direction != payload.direction
+                or existing.amount != payload.amount
+            ):
+                execution_latency_tracker.record_event("rejection")
+                raise ValidationException(
+                    "Idempotency key was already used for a different trade request."
+                )
+            execution_latency_tracker.record_event("duplicate")
             asset = self.db.get(Asset, existing.asset_id)
             return _to_trade_out(existing, asset)
 
         account, asset, mapping, payout_pct, _draw_policy = (
             self.validator.validate_trade_request(user, payload)
         )
+        t_val_end = time.perf_counter()
 
         entry_price, provider_ts, received_at = await self.entry_service.capture_entry_price(
-            asset
+            asset, mapping=mapping
         )
+        t_provider_end = time.perf_counter()
         now = datetime.now(timezone.utc)
-        expiry_ts = ExpiryService.compute_expiry_timestamp(now, payload.expiry_seconds)
+        entry_window: str | None = None
+        if payload.expiry_mode == "CLOCK":
+            expiry_ts, entry_window, effective_duration = ExpiryService.compute_clock_expiry(
+                now, duration_seconds=payload.expiry_seconds
+            )
+        else:
+            expiry_ts = ExpiryService.compute_expiry_timestamp(now, payload.expiry_seconds)
+            effective_duration = payload.expiry_seconds
 
         available_capital = account.balance
         capital_pct = (
@@ -134,13 +164,28 @@ class TradeService:
             expected_return=expected_return,
             entry_price=entry_price,
             entry_timestamp=now,
-            expiry_duration=payload.expiry_seconds,
+            expiry_duration=effective_duration,
             expiry_timestamp=expiry_ts,
-            status="ACCEPTED",
+            status="PENDING",
             idempotency_key=payload.idempotency_key,
         )
         self.db.add(trade)
         self.db.flush()
+
+        self.state_service.transition(
+            trade,
+            "VALIDATING",
+            event_type="TRADE_VALIDATING",
+            payload={
+                "idempotency_key": payload.idempotency_key,
+                "expiry_mode": payload.expiry_mode,
+                "client_request_timestamp": (
+                    payload.client_request_timestamp.isoformat()
+                    if payload.client_request_timestamp
+                    else None
+                ),
+            },
+        )
 
         # Atomic stake debit via demo_ledger
         self.balance_service.debit_stake(
@@ -170,6 +215,18 @@ class TradeService:
             )
         )
 
+        self.state_service.transition(
+            trade,
+            "ACCEPTED",
+            event_type="TRADE_ACCEPTED",
+            payload={
+                "entry_price": str(entry_price),
+                "provider_id": mapping.provider_id,
+                "accepted_at": now.isoformat(),
+                "expiry_mode": payload.expiry_mode,
+                "entry_window": entry_window,
+            },
+        )
         # Transition ACCEPTED -> OPEN and schedule persistent settlement job
         self.state_service.transition(
             trade,
@@ -179,6 +236,9 @@ class TradeService:
                 "direction": trade.direction,
                 "amount": str(trade.amount),
                 "entry_price": str(entry_price),
+                "execution_time": datetime.now(timezone.utc).isoformat(),
+                "expiry_mode": payload.expiry_mode,
+                "entry_window": entry_window,
                 "expiry_timestamp": expiry_ts.isoformat(),
             },
         )
@@ -199,20 +259,38 @@ class TradeService:
         )
         self.db.commit()
         self.db.refresh(trade)
+        t_db_end = time.perf_counter()
 
-        await TradeNotificationService.publish_trade_event(
-            trade, event_type="trade_accepted", symbol=asset.symbol
+        await asyncio.gather(
+            TradeNotificationService.publish_trade_event(
+                trade, event_type="trade_accepted", symbol=asset.symbol
+            ),
+            WalletNotificationService.publish_wallet_event(
+                user_id=user.id,
+                account_id=account.id,
+                wallet_id=wallet.id,
+                event_type="wallet.trade.reserved",
+                total_balance=wallet.current_balance,
+                available_balance=wallet.available_balance,
+                reserved_balance=wallet.reserved_balance,
+                transaction_reference=rsv_tx.transaction_reference,
+                amount=rsv_tx.amount,
+            ),
+            return_exceptions=True,
         )
-        await WalletNotificationService.publish_wallet_event(
-            user_id=user.id,
-            account_id=account.id,
-            wallet_id=wallet.id,
-            event_type="wallet.trade.reserved",
-            total_balance=wallet.current_balance,
-            available_balance=wallet.available_balance,
-            reserved_balance=wallet.reserved_balance,
-            transaction_reference=rsv_tx.transaction_reference,
-            amount=rsv_tx.amount,
+        t_ack_end = time.perf_counter()
+
+        execution_latency_tracker.record(
+            public_trade_id=trade.public_trade_id,
+            symbol=asset.symbol,
+            market_type=trade.market_type,
+            direction=trade.direction,
+            expiry_mode=payload.expiry_mode,
+            validation_ms=(t_val_end - t_start) * 1000.0,
+            provider_ms=(t_provider_end - t_val_end) * 1000.0,
+            db_ms=(t_db_end - t_provider_end) * 1000.0,
+            ack_ms=(t_ack_end - t_db_end) * 1000.0,
+            total_ms=(t_ack_end - t_start) * 1000.0,
         )
         return _to_trade_out(trade, asset)
 

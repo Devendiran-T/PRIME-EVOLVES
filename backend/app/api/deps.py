@@ -3,7 +3,7 @@
 from collections.abc import Callable
 
 from fastapi import Depends
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,19 +16,19 @@ from app.core.security import (
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
 
-bearer_scheme = HTTPBearer(auto_error=False)
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
 
 
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    token: str | None = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> User:
     """Validate Bearer JWT and enforce user existence and status on every request."""
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    if not token:
         raise UnauthorizedException("Authentication credentials were not provided.")
 
     try:
-        payload = decode_access_token(credentials.credentials)
+        payload = decode_access_token(token)
     except TokenExpiredError as exc:
         raise UnauthorizedException("Access token has expired.") from exc
     except TokenInvalidError as exc:
@@ -58,13 +58,13 @@ def get_current_user(
 
 
 def get_optional_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    token: str | None = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> User | None:
     """Return authenticated user when Authorization Bearer token is present, else None."""
-    if credentials is None:
+    if not token:
         return None
-    return get_current_user(credentials=credentials, db=db)
+    return get_current_user(token=token, db=db)
 
 
 def require_roles(*allowed_roles: str) -> Callable[[User], User]:

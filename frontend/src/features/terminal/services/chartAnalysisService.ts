@@ -259,4 +259,180 @@ export const chartAnalysisService = {
   async deleteLayout(id: number): Promise<void> {
     await apiClient.delete(`/chart/layouts/${id}`);
   },
+
+  async getMarketIntelligence(
+    assetId: number,
+    marketType: MarketType,
+    timeframe: string,
+    limit = 120
+  ): Promise<MarketIntelligenceResponse> {
+    const { data } = await apiClient.get<MarketIntelligenceResponse>(
+      `/chart/analysis/${assetId}`,
+      { params: { market_type: marketType, timeframe, limit } }
+    );
+    return data;
+  },
+
+  async scanMarkets(params: {
+    timeframe?: string;
+    category?: string;
+    market_type?: string;
+    limit_assets?: number;
+  }): Promise<MarketScannerResponse> {
+    const { data } = await apiClient.get<MarketScannerResponse>("/chart/scanner", {
+      params,
+    });
+    return data;
+  },
 };
+
+export interface MarketScannerItem {
+  asset_id: number;
+  symbol: string;
+  display_name: string;
+  category_code: string;
+  market_type: "LIVE" | "OTC";
+  timeframe: string;
+  major_trend: string;
+  minor_trend: string;
+  structure: string;
+  smc_events_count: number;
+  ict_summary: string;
+  volatility: string;
+  market_condition: string;
+  confluence: string;
+  confluence_reasons: string[];
+  explanation: string;
+  is_stale: boolean;
+  analyzed_at: string;
+}
+
+export interface MarketScannerResponse {
+  total_assets: number;
+  analyzed_count: number;
+  bullish_count: number;
+  bearish_count: number;
+  sideways_count: number;
+  high_volatility_count: number;
+  recent_events_count: number;
+  timeframe: string;
+  scanned_at: string;
+  items: MarketScannerItem[];
+}
+
+export interface MarketIntelligenceResponse {
+  symbol: string;
+  market_type: "LIVE" | "OTC";
+  timeframe: string;
+  htf_timeframe: string;
+  candle_count: number;
+  volume_available: boolean;
+  is_stale: boolean;
+  analyzed_at: string;
+  confidence: "HIGH" | "MEDIUM" | "LOW";
+  missing_data: string[];
+  conflicting_signals: string[];
+  major_trend: {
+    classification: string;
+    bias: string;
+    strength: number;
+    hh_count: number;
+    hl_count: number;
+    lh_count: number;
+    ll_count: number;
+    evidence: string[];
+  };
+  minor_trend: {
+    classification: string;
+    bias: string;
+    strength: number;
+    evidence: string[];
+  };
+  market_condition: {
+    condition: string;
+    evidence: string[];
+  };
+  volatility: {
+    classification: string;
+    atr: number;
+    atr_pct: number;
+    trend: string;
+    percentile?: number;
+    avg_body: number;
+    wick_to_body_ratio: number;
+  };
+  smc: {
+    structure_events: Array<{
+      type: string;
+      bias: string;
+      price_level: number;
+      timestamp: string;
+      timeframe: string;
+      confirmation_status: string;
+      explanation: string;
+    }>;
+    equal_highs: Array<{ price: number; timestamp: string }>;
+    equal_lows: Array<{ price: number; timestamp: string }>;
+    liquidity_sweeps: Array<{
+      type: string;
+      price_level: number;
+      timestamp: string;
+      explanation: string;
+    }>;
+    latest_bias: string;
+  };
+  ict: {
+    fair_value_gaps: Array<{
+      type: string;
+      low: number;
+      high: number;
+      timestamp: string;
+      mitigation_status: string;
+    }>;
+    order_blocks: Array<{
+      type: string;
+      low: number;
+      high: number;
+      timestamp: string;
+      invalidation: number;
+      status: string;
+    }>;
+    premium_discount: {
+      range_low: number;
+      range_high: number;
+      equilibrium: number;
+      current_zone: string;
+      ote_bullish_zone: [number, number];
+      ote_bearish_zone: [number, number];
+    } | null;
+  };
+  support_resistance: Array<{
+    zone_type: string;
+    low: number;
+    high: number;
+    mid: number;
+    timeframe: string;
+    reactions: number;
+    strength: string;
+    price_relation: string;
+  }>;
+  multi_timeframe: Array<{
+    timeframe: string;
+    classification: string;
+    bias: string;
+    candle_count: number;
+  }>;
+  explanation: {
+    market_overview: string;
+    major_trend: string;
+    minor_trend: string;
+    market_structure: string;
+    smc_analysis: string;
+    ict_analysis: string;
+    volatility: string;
+    market_condition: string;
+    overall_bias: string;
+    why: string;
+    risk_observations: string;
+  };
+}

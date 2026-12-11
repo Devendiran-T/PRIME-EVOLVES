@@ -1,5 +1,6 @@
 import { History } from "lucide-react";
 import { Link } from "react-router-dom";
+import { AnimatedNumber } from "../../../components/animations/AnimatedNumber";
 import { Card } from "../../../components/common/Card";
 import { EmptyState } from "../../../components/common/EmptyState";
 import { StatusBadge } from "../../../components/common/StatusBadge";
@@ -61,13 +62,16 @@ export function DashboardTradingOverview({
               {analytics.losing_trades}
             </p>
           </div>
-          <div className="rounded-xl border border-borderSubtle bg-obsidianPanel p-2.5">
+          <div className="pe-gold-edge-card rounded-xl p-2.5">
             <p className="text-[10px] text-textSecondary">Win Rate</p>
             <p className="mt-1 font-mono text-sm font-bold text-champagne">
-              {Number(analytics.win_rate).toFixed(2)}%
+              <AnimatedNumber
+                value={Number(analytics.win_rate)}
+                formatter={(v) => `${v.toFixed(2)}%`}
+              />
             </p>
           </div>
-          <div className="col-span-2 rounded-xl border border-borderSubtle bg-obsidianPanel p-2.5 sm:col-span-1">
+          <div className="pe-gold-edge-card col-span-2 rounded-xl p-2.5 sm:col-span-1">
             <p className="text-[10px] text-textSecondary">Demo Net P&L</p>
             <p
               className={`mt-1 font-mono text-sm font-bold ${
@@ -76,8 +80,11 @@ export function DashboardTradingOverview({
                   : "text-[#F05D5E]"
               }`}
             >
-              {Number(analytics.net_pnl) >= 0 ? "+" : ""}
-              {Number(analytics.net_pnl).toFixed(2)} {analytics.currency}
+              <AnimatedNumber
+                value={Number(analytics.net_pnl)}
+                formatter={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`}
+              />{" "}
+              {analytics.currency}
             </p>
           </div>
         </div>

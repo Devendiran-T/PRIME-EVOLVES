@@ -6,14 +6,17 @@ import {
   EyeOff,
   PenTool,
   Plus,
+  Sparkles,
   WifiOff,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from "react";
 import { LoadingSpinner } from "../../../components/common/LoadingSpinner";
 import { StatusBadge } from "../../../components/common/StatusBadge";
+import { tradeService } from "../../../services/tradeService";
 import type { Asset } from "../../../types/market";
 import {
   useMarketWebSocket,
@@ -23,7 +26,9 @@ import { useAssetCandles, useAssetQuote } from "../hooks/useTerminalData";
 import {
   chartAnalysisService,
   type ChartDrawingData,
+  type MarketIntelligenceResponse,
 } from "../services/chartAnalysisService";
+import type { IntelligenceLayerToggles } from "./AiChartAnalysisModal";
 import {
   useChartAnalysisStore,
   type ChartDrawingItem,
@@ -36,19 +41,32 @@ import {
   type IndicatorSettings,
   type OHLCVCandle,
 } from "../utils/indicatorEngine";
-import { ChartTemplatesModal } from "./ChartTemplatesModal";
 import { ChartToolbar } from "./ChartToolbar";
 import { DrawingOverlay } from "./DrawingOverlay";
 import { DrawingToolbar } from "./DrawingToolbar";
 import { IndicatorPanel } from "./IndicatorPanel";
-import { IndicatorSettingsModal } from "./IndicatorSettingsModal";
 import {
   LightweightChartCanvas,
+  type AnalysisPriceOverlay,
   type HoverCandleReadout,
 } from "./LightweightChartCanvas";
 import { MarketStatus } from "./MarketStatus";
 import { OscillatorPane } from "./OscillatorPane";
 import type { NumericCandle } from "../utils/heikinAshi";
+
+const ChartTemplatesModal = lazy(() =>
+  import("./ChartTemplatesModal").then((m) => ({ default: m.ChartTemplatesModal }))
+);
+const IndicatorSettingsModal = lazy(() =>
+  import("./IndicatorSettingsModal").then((m) => ({
+    default: m.IndicatorSettingsModal,
+  }))
+);
+const AiChartAnalysisModal = lazy(() =>
+  import("./AiChartAnalysisModal").then((m) => ({
+    default: m.AiChartAnalysisModal,
+  }))
+);
 
 interface ChartContainerProps {
   asset: Asset | null;
@@ -74,6 +92,80 @@ function timeframeToSeconds(tf: string): number {
   return 60;
 }
 
+const CandleCountdownPill = memo(function CandleCountdownPill({
+  timeframe,
+}: {
+  timeframe: string;
+}) {
+  const [remainingSec, setRemainingSec] = useState(60);
+
+  useEffect(() => {
+    const tfSec = timeframeToSeconds(timeframe);
+    const computeRemaining = () => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      return tfSec - (nowSec % tfSec);
+    };
+    setRemainingSec(computeRemaining());
+    const id = window.setInterval(() => {
+      setRemainingSec(computeRemaining());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timeframe]);
+
+  return (
+    <span className="text-white">
+      {String(Math.floor(remainingSec / 60)).padStart(2, "0")}:
+      {String(remainingSec % 60).padStart(2, "0")}
+    </span>
+  );
+});
+
+const LiveClockPill = memo(function LiveClockPill({
+  timezone,
+}: {
+  timezone: string;
+}) {
+  const [timeText, setTimeText] = useState("");
+
+  useEffect(() => {
+    const formatNow = () => {
+      try {
+        const opts: Intl.DateTimeFormatOptions = {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false,
+          ...(timezone && timezone !== "LOCAL" ? { timeZone: timezone } : {}),
+        };
+        return new Intl.DateTimeFormat("en-GB", opts).format(new Date());
+      } catch {
+        return new Date().toISOString().slice(11, 19);
+      }
+    };
+    setTimeText(formatNow());
+    const id = window.setInterval(() => setTimeText(formatNow()), 1000);
+    return () => window.clearInterval(id);
+  }, [timezone]);
+
+  const tzLabel =
+    timezone === "Asia/Kolkata"
+      ? "IST"
+      : timezone === "LOCAL"
+      ? "LOCAL"
+      : timezone;
+
+  return (
+    <span
+      aria-label="Market clock"
+      title={`Current time (${tzLabel})`}
+      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#2A2A31] bg-[#0E0E10]/90 px-2 py-1 font-mono text-[10px] font-semibold tabular-nums text-zinc-300 backdrop-blur-md"
+    >
+      <span className="text-white">{timeText}</span>
+      <span className="text-[#9A978F]">{tzLabel}</span>
+    </span>
+  );
+});
+
 export function ChartContainer({
   asset,
   isLoading,
@@ -87,7 +179,60 @@ export function ChartContainer({
   const [hoverReadout, setHoverReadout] = useState<HoverCandleReadout | null>(null);
   const [tfPopoverOpen, setTfPopoverOpen] = useState(false);
   const [chartTypePopoverOpen, setChartTypePopoverOpen] = useState(false);
-  const [candleRemainingSec, setCandleRemainingSec] = useState(60);
+  const [aiAnalysisOpen, setAiAnalysisOpen] = useState(false);
+  const [intelligenceData, setIntelligenceData] =
+    useState<MarketIntelligenceResponse | null>(null);
+  const [intelligenceLayers, setIntelligenceLayers] =
+    useState<IntelligenceLayerToggles>({
+      sr: true,
+      fvg: true,
+      ob: true,
+      liquidity: true,
+    });
+
+  const analysisOverlays = useMemo<AnalysisPriceOverlay[]>(() => {
+    if (!intelligenceData) return [];
+    const out: AnalysisPriceOverlay[] = [];
+    if (intelligenceLayers.sr) {
+      for (const z of intelligenceData.support_resistance.slice(0, 4)) {
+        out.push({
+          price: z.mid,
+          color: z.zone_type === "SUPPORT" ? "#20C997" : "#F05D5E",
+          title: `${z.zone_type === "SUPPORT" ? "SUP" : "RES"} (${z.reactions}x)`,
+          lineStyle: "dashed",
+        });
+      }
+    }
+    if (intelligenceLayers.ob) {
+      for (const ob of intelligenceData.ict.order_blocks.slice(0, 2)) {
+        out.push({
+          price: (ob.low + ob.high) / 2,
+          color: ob.type === "BULLISH_OB" ? "#34d399" : "#fb7185",
+          title: ob.type === "BULLISH_OB" ? "Bull OB" : "Bear OB",
+          lineStyle: "dotted",
+        });
+      }
+    }
+    if (intelligenceLayers.fvg) {
+      for (const fvg of intelligenceData.ict.fair_value_gaps.slice(0, 2)) {
+        out.push({
+          price: (fvg.low + fvg.high) / 2,
+          color: fvg.type === "BULLISH_FVG" ? "#38bdf8" : "#f59e0b",
+          title: fvg.type === "BULLISH_FVG" ? "Bull FVG" : "Bear FVG",
+          lineStyle: "dotted",
+        });
+      }
+    }
+    if (intelligenceLayers.liquidity && intelligenceData.ict.premium_discount) {
+      out.push({
+        price: intelligenceData.ict.premium_discount.equilibrium,
+        color: "#D6A94F",
+        title: "Eq 50%",
+        lineStyle: "dashed",
+      });
+    }
+    return out;
+  }, [intelligenceData, intelligenceLayers]);
   const {
     timeframe,
     setTimeframe,
@@ -123,20 +268,8 @@ export function ChartContainer({
     setLiveQuote(null);
     setLiveCandle(null);
     setHoverReadout(null);
+    setIntelligenceData(null);
   }, [asset?.id, asset?.market_type, timeframe]);
-
-  useEffect(() => {
-    const tfSec = timeframeToSeconds(timeframe);
-    const computeRemaining = () => {
-      const nowSec = Math.floor(Date.now() / 1000);
-      return tfSec - (nowSec % tfSec);
-    };
-    setCandleRemainingSec(computeRemaining());
-    const id = window.setInterval(() => {
-      setCandleRemainingSec(computeRemaining());
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [timeframe]);
 
   const quoteQuery = useAssetQuote(asset?.id ?? null, asset?.market_type);
   const candlesQuery = useAssetCandles(
@@ -144,14 +277,42 @@ export function ChartContainer({
     timeframe,
     asset?.market_type
   );
+  const openTradesQuery = useQuery({
+    queryKey: ["open-trades"],
+    queryFn: () => tradeService.listOpenTrades(),
+    staleTime: 4000,
+    retry: false,
+    enabled: Boolean(asset),
+  });
+
+  const tradeMarkers = useMemo(() => {
+    if (!asset) return [];
+    const items = openTradesQuery.data?.items ?? [];
+    return items
+      .filter(
+        (t) =>
+          t.asset_id === asset.id &&
+          t.market_type === asset.market_type &&
+          ["ACCEPTED", "OPEN", "SETTLING", "WON", "LOST", "REFUNDED"].includes(t.status)
+      )
+      .map((t) => ({
+        time: Math.floor(new Date(t.entry_timestamp).getTime() / 1000),
+        direction: t.direction,
+        label: `${t.direction} @ ${t.entry_price}`,
+      }));
+  }, [asset, openTradesQuery.data]);
 
   const { wsState } = useMarketWebSocket(
     asset?.id ?? null,
     asset?.market_type,
     timeframe,
     {
-      onQuote: (q) => setLiveQuote(q),
+      onQuote: (q) => {
+        if (q.asset_id !== asset?.id || q.market_type !== asset?.market_type) return;
+        setLiveQuote(q);
+      },
       onCandle: (c) => {
+        if (c.asset_id !== asset?.id || c.market_type !== asset?.market_type) return;
         const unix = Math.floor(new Date(c.timestamp).getTime() / 1000);
         if (!Number.isFinite(unix)) return;
         setLiveCandle({
@@ -515,6 +676,8 @@ export function ChartContainer({
                 resetNonce={chartResetNonce}
                 preferences={chartPreferences}
                 overlayResults={overlayResults}
+                tradeMarkers={tradeMarkers}
+                analysisOverlays={analysisOverlays}
                 onHoverCandle={setHoverReadout}
               />
             )}
@@ -558,11 +721,9 @@ export function ChartContainer({
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#2A2A31] bg-[#0E0E10]/90 px-2 py-1 font-mono text-[10px] font-semibold tabular-nums text-[#9A978F] backdrop-blur-md"
               >
                 <span>{timeframe}</span>
-                <span className="text-white">
-                  {String(Math.floor(candleRemainingSec / 60)).padStart(2, "0")}:
-                  {String(candleRemainingSec % 60).padStart(2, "0")}
-                </span>
+                <CandleCountdownPill timeframe={timeframe} />
               </span>
+              <LiveClockPill timezone={chartPreferences.displayTimezone || "Asia/Kolkata"} />
               {openAssetTabs.map((tab) => {
                 const isActive = asset?.id === tab.assetId;
                 return (
@@ -778,6 +939,20 @@ export function ChartContainer({
               >
                 <Activity className="h-3.5 w-3.5" />
               </button>
+
+              <button
+                type="button"
+                onClick={() => setAiAnalysisOpen(true)}
+                aria-label="AI Chart Explanation"
+                title="AI Chart Explanation"
+                className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#2A2A31] bg-[#17171B]/90 shadow-lg backdrop-blur-md transition ${
+                  aiAnalysisOpen
+                    ? "border-[#C9A24B] bg-[#C9A24B] text-black"
+                    : "text-zinc-300 hover:border-[#C9A24B]/50 hover:text-[#E3C77E]"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+              </button>
             </div>
 
             {/* Floating Bottom-Center Zoom Controls */}
@@ -828,27 +1003,46 @@ export function ChartContainer({
         onRemovePersist={handlePersistRemoveIndicator}
       />
 
-      <IndicatorSettingsModal
-        onPersistUpdate={(targetKey, settings, visibility) => {
-          const match = activeIndicators.find(
-            (i) => (i.instanceId ?? i.id) === targetKey || i.id === targetKey
-          );
-          if (match?.backendId) {
-            chartAnalysisService
-              .updateIndicatorConfig(match.backendId, {
-                configuration_json: settings,
-                visibility,
-              })
-              .catch(() => {});
-          }
-        }}
-      />
+      <Suspense fallback={null}>
+        <IndicatorSettingsModal
+          onPersistUpdate={(targetKey, settings, visibility) => {
+            const match = activeIndicators.find(
+              (i) => (i.instanceId ?? i.id) === targetKey || i.id === targetKey
+            );
+            if (match?.backendId) {
+              chartAnalysisService
+                .updateIndicatorConfig(match.backendId, {
+                  configuration_json: settings,
+                  visibility,
+                })
+                .catch(() => {});
+            }
+          }}
+        />
 
-      <ChartTemplatesModal
-        assetId={asset?.id ?? null}
-        marketType={asset?.market_type}
-        timeframe={timeframe}
-      />
+        <ChartTemplatesModal
+          assetId={asset?.id ?? null}
+          marketType={asset?.market_type}
+          timeframe={timeframe}
+        />
+
+        {aiAnalysisOpen && (
+          <AiChartAnalysisModal
+            open={aiAnalysisOpen}
+            onClose={() => setAiAnalysisOpen(false)}
+            asset={asset}
+            timeframe={timeframe}
+            candles={candles}
+            overlayResults={overlayResults}
+            oscillatorResults={paneIndicators.map((p) => p.result)}
+            layers={intelligenceLayers}
+            onToggleLayer={(layer) =>
+              setIntelligenceLayers((prev) => ({ ...prev, [layer]: !prev[layer] }))
+            }
+            onAnalysisLoaded={setIntelligenceData}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

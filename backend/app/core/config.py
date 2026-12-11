@@ -96,6 +96,20 @@ class Settings(BaseSettings):
     otc_provider_api_key: str = ""
     quote_stale_threshold_seconds: int = Field(default=30, ge=5, le=3600)
 
+    # Quotex / PyQuotex integration (credentials never exposed via API; demo-only by default)
+    quotex_enabled: bool = False
+    quotex_email: str = ""
+    quotex_password: str = ""
+    quotex_host: str = ""
+    quotex_lang: str = "en"
+    quotex_account_mode: Literal["PRACTICE"] = "PRACTICE"
+    quotex_session_dir: str = "./private_storage/quotex"
+    quotex_timeout_seconds: int = Field(default=15, ge=3, le=120)
+    quotex_otc_enabled: bool = False
+    quotex_ssid: str = ""
+    quotex_cookies: str = ""
+    quotex_user_agent: str = ""
+
     # Operational safeguards & PRD 10 authorization gates
     real_trading_enabled: bool = False
     live_market_data_enabled: bool = True

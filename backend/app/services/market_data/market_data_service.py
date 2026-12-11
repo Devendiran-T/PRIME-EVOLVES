@@ -67,9 +67,21 @@ class MarketDataService:
         return asset, primary_mapping
 
     async def get_latest_quote(
-        self, asset_id: int, market_type: str | None = None
+        self,
+        asset_id: int,
+        market_type: str | None = None,
+        *,
+        persist_quote: bool = True,
+        asset: Asset | None = None,
+        mapping: ProviderAsset | None = None,
     ) -> QuoteOut:
-        asset, mapping = self._get_asset_and_mapping(asset_id, market_type)
+        if asset is None:
+            asset, mapping = self._get_asset_and_mapping(asset_id, market_type)
+        elif mapping is None:
+            mapping = next(
+                (m for m in asset.provider_mappings if m.is_primary and m.provider),
+                None,
+            )
         cat_code = asset.category.code if asset.category else "UNKNOWN"
         mtype: str = "OTC" if asset.market_type == "OTC" else "LIVE"
 
@@ -108,7 +120,8 @@ class MarketDataService:
             )
             if validated is not None:
                 await self._cache_quote(validated)
-                self._persist_quote(asset, mapping.provider_id, validated)
+                if persist_quote:
+                    self._persist_quote(asset, mapping.provider_id, validated)
                 return QuoteOut(
                     asset_id=asset.id,
                     symbol=asset.symbol,

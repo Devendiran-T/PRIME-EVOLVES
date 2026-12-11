@@ -95,6 +95,16 @@ export interface ServerChartPreferences {
   background_color: string;
 }
 
+const _inFlightControllers = new Map<string, AbortController>();
+
+function nextAbortSignal(key: string): AbortSignal {
+  const prev = _inFlightControllers.get(key);
+  if (prev) prev.abort();
+  const controller = new AbortController();
+  _inFlightControllers.set(key, controller);
+  return controller.signal;
+}
+
 export const marketService = {
   async listCategories(): Promise<AssetCategory[]> {
     const { data } = await apiClient.get<AssetCategory[]>("/markets/categories");
@@ -104,6 +114,7 @@ export const marketService = {
   async listAssets(params: AssetQueryParams = {}): Promise<AssetListResponse> {
     const { data } = await apiClient.get<AssetListResponse>("/markets/assets", {
       params,
+      signal: nextAbortSignal("listAssets"),
     });
     return data;
   },
@@ -124,7 +135,9 @@ export const marketService = {
   },
 
   async getAssetDetail(assetId: number): Promise<Asset> {
-    const { data } = await apiClient.get<Asset>(`/markets/assets/${assetId}`);
+    const { data } = await apiClient.get<Asset>(`/markets/assets/${assetId}`, {
+      signal: nextAbortSignal("getAssetDetail"),
+    });
     return data;
   },
 
@@ -134,7 +147,10 @@ export const marketService = {
   ): Promise<QuoteResponse> {
     const { data } = await apiClient.get<QuoteResponse>(
       `/markets/assets/${assetId}/quote`,
-      { params: marketType ? { market_type: marketType } : undefined }
+      {
+        params: marketType ? { market_type: marketType } : undefined,
+        signal: nextAbortSignal("getAssetQuote"),
+      }
     );
     return data;
   },
@@ -153,6 +169,7 @@ export const marketService = {
           limit,
           ...(marketType ? { market_type: marketType } : {}),
         },
+        signal: nextAbortSignal("getAssetCandles"),
       }
     );
     return data;

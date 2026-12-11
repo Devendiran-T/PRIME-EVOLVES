@@ -935,6 +935,128 @@ export function computeIndicator(
         series: [{ key: "mfi", label: `MFI(${settings.period ?? 14})`, color, lineWidth, lineStyle, points: pts }],
       };
     }
+    case "donchian": {
+      const period = Math.max(2, settings.period ?? 20);
+      if (candles.length < period) {
+        return { indicatorId, placement: "overlay", insufficientData: true, volumeUnavailable: false, series: [] };
+      }
+      const upper: IndicatorPoint[] = [];
+      const mid: IndicatorPoint[] = [];
+      const lower: IndicatorPoint[] = [];
+      for (let i = period - 1; i < candles.length; i++) {
+        let hi = -Infinity;
+        let lo = Infinity;
+        for (let j = i - period + 1; j <= i; j++) {
+          if (candles[j].high > hi) hi = candles[j].high;
+          if (candles[j].low < lo) lo = candles[j].low;
+        }
+        const t = candles[i].time;
+        upper.push({ time: t, value: hi });
+        lower.push({ time: t, value: lo });
+        mid.push({ time: t, value: (hi + lo) / 2 });
+      }
+      return {
+        indicatorId,
+        placement: "overlay",
+        insufficientData: false,
+        volumeUnavailable: false,
+        series: [
+          { key: "dc_upper", label: `DC Upper(${period})`, color: settings.upperColor ?? color, lineWidth, lineStyle, points: upper },
+          { key: "dc_mid", label: "DC Mid", color: "#94a3b8", lineWidth: 1, lineStyle: "dashed", points: mid },
+          { key: "dc_lower", label: `DC Lower(${period})`, color: settings.lowerColor ?? color, lineWidth, lineStyle, points: lower },
+        ],
+      };
+    }
+    case "bbw": {
+      const bb = calcBollingerBands(candles, settings.period ?? 20, settings.stdDev ?? 2, source);
+      const pts: IndicatorPoint[] = [];
+      for (let i = 0; i < bb.middle.length; i++) {
+        const m = bb.middle[i].value;
+        pts.push({
+          time: bb.middle[i].time,
+          value: m !== 0 ? ((bb.upper[i].value - bb.lower[i].value) / m) * 100 : 0,
+        });
+      }
+      return {
+        indicatorId,
+        placement: "pane",
+        insufficientData: pts.length === 0,
+        volumeUnavailable: false,
+        series: [{ key: "bbw", label: `BBW(${settings.period ?? 20})`, color, lineWidth, lineStyle, points: pts }],
+      };
+    }
+    case "momentum": {
+      const period = Math.max(1, settings.period ?? 10);
+      const pts: IndicatorPoint[] = [];
+      for (let i = period; i < candles.length; i++) {
+        pts.push({
+          time: candles[i].time,
+          value: extractSource(candles[i], source) - extractSource(candles[i - period], source),
+        });
+      }
+      return {
+        indicatorId,
+        placement: "pane",
+        insufficientData: pts.length === 0,
+        volumeUnavailable: false,
+        series: [{ key: "momentum", label: `MOM(${period})`, color, lineWidth, lineStyle, points: pts }],
+      };
+    }
+    case "ad_line": {
+      const volOk = hasValidVolume(candles);
+      const pts: IndicatorPoint[] = [];
+      if (volOk) {
+        let ad = 0;
+        for (const c of candles) {
+          const span = c.high - c.low;
+          const mfm = span !== 0 ? ((c.close - c.low) - (c.high - c.close)) / span : 0;
+          ad += mfm * (c.volume ?? 0);
+          pts.push({ time: c.time, value: ad });
+        }
+      }
+      return {
+        indicatorId,
+        placement: "pane",
+        insufficientData: volOk && pts.length === 0,
+        volumeUnavailable: !volOk,
+        series: [{ key: "ad_line", label: "A/D Line", color, lineWidth, lineStyle, points: pts }],
+      };
+    }
+    case "supertrend": {
+      const period = Math.max(2, settings.period ?? 10);
+      const mult = settings.stdDev ?? 3;
+      const atrPts = calcATR(candles, period);
+      const atrMap = new Map(atrPts.map((p) => [p.time, p.value]));
+      const pts: IndicatorPoint[] = [];
+      let prevUpper = 0;
+      let prevLower = 0;
+      let trendUp = true;
+      for (let i = 0; i < candles.length; i++) {
+        const c = candles[i];
+        const atrVal = atrMap.get(c.time);
+        if (atrVal === undefined) continue;
+        const hl2 = (c.high + c.low) / 2;
+        let upper = hl2 + mult * atrVal;
+        let lower = hl2 - mult * atrVal;
+        if (pts.length > 0) {
+          const prevClose = candles[i - 1].close;
+          upper = upper < prevUpper || prevClose > prevUpper ? upper : prevUpper;
+          lower = lower > prevLower || prevClose < prevLower ? lower : prevLower;
+          if (trendUp && c.close < lower) trendUp = false;
+          else if (!trendUp && c.close > upper) trendUp = true;
+        }
+        prevUpper = upper;
+        prevLower = lower;
+        pts.push({ time: c.time, value: trendUp ? lower : upper });
+      }
+      return {
+        indicatorId,
+        placement: "overlay",
+        insufficientData: pts.length === 0,
+        volumeUnavailable: false,
+        series: [{ key: "supertrend", label: `Supertrend(${period},${mult})`, color, lineWidth, lineStyle, points: pts }],
+      };
+    }
     default:
       return {
         indicatorId,

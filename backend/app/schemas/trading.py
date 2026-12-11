@@ -18,6 +18,8 @@ class CreateTradeRequest(BaseModel):
     direction: Literal["CALL", "PUT"]
     amount: Decimal = Field(gt=Decimal("0"))
     expiry_seconds: int = Field(gt=0)
+    expiry_mode: Literal["DURATION", "CLOCK"] = "DURATION"
+    client_request_timestamp: datetime | None = None
     idempotency_key: str = Field(min_length=8, max_length=128)
 
 
@@ -228,6 +230,15 @@ class OrderPreviewRequest(BaseModel):
     direction: Literal["CALL", "PUT"]
     amount: Decimal
     expiry_seconds: int = Field(gt=0)
+    expiry_mode: Literal["DURATION", "CLOCK"] = "DURATION"
+
+
+class TradingClockOut(BaseModel):
+    server_time: datetime
+    window: Literal["WINDOW_A", "WINDOW_B"]
+    expiry_timestamp: datetime
+    seconds_remaining_in_window: int
+    next_window_at: datetime
 
 
 class OrderPreviewOut(BaseModel):
